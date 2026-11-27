@@ -11,6 +11,7 @@
 
   import { ScrollArea } from "$lib/components/ui/scroll-area/index.js";
   import { getBridge } from "$lib/bridge";
+  import { platform } from "$lib/env";
   import type { ManageContract } from "@shared/contracts/manage-api";
 
   const api = getBridge<ManageContract>("manage");
@@ -82,7 +83,7 @@
       icon: QuoteIcon,
       component: DesktopLyrics,
     },
-    api.platform === "linux"
+    platform === "linux"
       ? {
           id: "tray",
           name: "托盘菜单",
@@ -194,7 +195,7 @@
                   > 开源项目以及其他<Button
                     class="px-0"
                     target="_blank"
-                    href="https://github.com/YUCLing/open-orpheus/releases/download/v{__APP_VERSION__}/LICENSES.chromium.{api.platform}.html"
+                    href="https://github.com/YUCLing/open-orpheus/releases/download/v{__APP_VERSION__}/LICENSES.chromium.{platform}.html"
                     variant="link">开源软件</Button
                   >。
                 </p>

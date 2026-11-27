@@ -10,14 +10,12 @@ import type { BridgeError } from "./protocol";
 
 type AnyFunction = (...args: any[]) => any;
 
-export type EventPayload<F> = F extends (callback: (payload: infer P) => void) => unknown
-  ? P
-  : never;
+export type EventArgs<F> = F extends (callback: (...args: infer A) => void) => unknown ? A : never;
 
 export type EventEndpoint<E> = {
   [K in keyof E]: E[K] extends (callback: (payload: any) => void) => unknown
     ? (
-        callback: (payload: EventPayload<E[K]>) => void,
+        callback: (...args: EventArgs<E[K]>) => void,
         onError?: (error: BridgeError) => void
       ) => () => void
     : E[K] extends object
@@ -47,7 +45,7 @@ export interface EndpointHooks {
   /** Subscribe to an event route suffix (for example `timeUpdate`). */
   subscribe(
     route: string,
-    callback: (payload: unknown) => void,
+    callback: (...args: unknown[]) => void,
     onError?: (error: BridgeError) => void
   ): () => void;
 }
@@ -62,9 +60,10 @@ export function createEndpoint<T>(hooks: EndpointHooks): Endpoint<T> {
       apply(_target, _thisArg, args: unknown[]) {
         if (path[0] === "events") {
           const suffix = path.slice(1).join(".");
+          const callback = args[0] as (...payload: unknown[]) => void;
           return hooks.subscribe(
             suffix,
-            args[0] as (payload: unknown) => void,
+            (...payload) => callback(...payload),
             args[1] as ((error: BridgeError) => void) | undefined
           );
         }

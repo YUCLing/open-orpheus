@@ -21,10 +21,6 @@ export interface RouteMatch {
   readonly to: string;
 }
 
-export interface RouteMatcher {
-  matches(route: string): boolean;
-}
-
 interface CompiledRule {
   readonly from: string;
   readonly to: string;
@@ -71,16 +67,6 @@ export function compilePattern(pattern: string): { re: RegExp; captures: number 
   });
 
   return { re: new RegExp(`${source}$`), captures };
-}
-
-/** Matcher used for per-port ingress ACLs (`attach({ expose })`). */
-export function compileMatcher(patterns: readonly string[]): RouteMatcher {
-  const compiled = patterns.map((pattern) => compilePattern(pattern).re);
-  return {
-    matches(route: string): boolean {
-      return compiled.some((re) => re.test(route));
-    },
-  };
 }
 
 /**

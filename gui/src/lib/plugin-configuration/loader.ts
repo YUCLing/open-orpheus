@@ -5,7 +5,13 @@ import {
   type PluginRealmActivationOutcome,
 } from "@shared/contracts/plugin-configuration";
 import { cacheBustUrl } from "@shared/plugin/cache-bust";
-import type { ConfigurationModule, ConfigurationUnmount } from "@shared/plugin/configuration";
+import type {
+  BridgeEndpoint,
+  ConfigurationModule,
+  ConfigurationUnmount,
+  PluginBridge,
+} from "@shared/plugin/configuration";
+import { windowClient } from "@shared/bridge/client";
 import { toError } from "@shared/util";
 
 export interface PluginConfigurationRequest {
@@ -22,6 +28,8 @@ export interface PluginConfigurationLoaderOptions {
   waitForRealm(pluginId: string): Promise<PluginRealmActivationOutcome>;
   /** Injectable for tests. Defaults to a native ESM import. */
   importModule?(url: string): Promise<unknown>;
+  /** Injectable for tests. Defaults to the plugin-manager window's surface. */
+  bridge?: PluginBridge;
 }
 
 interface CachedModule {
@@ -72,10 +80,12 @@ export class PluginConfigurationLoader extends EventTarget {
   private readonly records = new Map<string, ConfigurationRecord>();
   private readonly waitForRealm: (pluginId: string) => Promise<PluginRealmActivationOutcome>;
   private readonly importModule: (url: string) => Promise<unknown>;
+  private readonly bridge: PluginBridge;
 
   constructor(options: PluginConfigurationLoaderOptions) {
     super();
     this.waitForRealm = options.waitForRealm;
+    this.bridge = options.bridge ?? lazyWindowBridge();
     this.importModule =
       options.importModule ?? ((url: string) => import(/* @vite-ignore */ url) as Promise<unknown>);
   }
@@ -270,6 +280,7 @@ export class PluginConfigurationLoader extends EventTarget {
           pluginId: request.pluginId,
           assetsBaseUrl: pluginAssetsBaseUrl(request.pluginId),
           signal: controller.signal,
+          bridge: this.bridge,
         }),
         request.pluginId
       );
@@ -402,6 +413,16 @@ function validateModule(imported: unknown, pluginId: string): ConfigurationModul
     throw new Error(`Plugin ${pluginId} configuration module does not export mount()`);
   }
   return candidate as ConfigurationModule;
+}
+
+function lazyWindowBridge(): PluginBridge {
+  let client: ReturnType<typeof windowClient> | null = null;
+  return {
+    connect<T>(route: string): BridgeEndpoint<T> {
+      client ??= windowClient();
+      return client.connect<T>(route) as BridgeEndpoint<T>;
+    },
+  };
 }
 
 function validateUnmount(result: unknown, pluginId: string): ConfigurationUnmount | undefined {

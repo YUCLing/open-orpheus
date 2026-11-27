@@ -12,7 +12,7 @@
  * back.
  */
 
-import { createEndpoint, joinRoute, type Endpoint, type EventPayload } from "./endpoint";
+import { createEndpoint, joinRoute, type Endpoint, type EventArgs } from "./endpoint";
 import {
   BridgeError,
   serializeError,
@@ -23,7 +23,7 @@ import {
   type SubscribeFrame,
   type SubscribeResultFrame,
 } from "./protocol";
-import { RouteTable, compileMatcher, type RouteMatcher } from "./routes";
+import { RouteTable } from "./routes";
 
 type AnyFunction = (...args: any[]) => unknown;
 
@@ -80,8 +80,8 @@ export type Handlers<T, Meta = unknown> = {
 };
 
 export type Emitter<T> = {
-  [K in keyof T]: T[K] extends (callback: (payload: any) => void) => unknown
-    ? (payload: EventPayload<T[K]>) => void
+  [K in keyof T]: T[K] extends (callback: (...args: any) => void) => unknown
+    ? (...args: EventArgs<T[K]>) => void
     : T[K] extends object
       ? Emitter<T[K]>
       : never;
@@ -96,11 +96,6 @@ export interface Mount<T> {
 export interface MountOptions<Meta = unknown> {
   /** Fine-grained origin check, applied after the port ingress ACL. */
   readonly authorize?: (origin: Origin<Meta>) => boolean;
-}
-
-export interface AttachOptions {
-  /** Route patterns this port may reach. Defaults to deny-all. */
-  readonly expose?: readonly string[];
 }
 
 export interface LinkOptions {
@@ -134,14 +129,13 @@ interface PendingCall {
 
 interface Subscription {
   readonly route: string;
-  readonly callback: (payload: unknown) => void;
+  readonly callback: (...args: unknown[]) => void;
   readonly onError?: (error: BridgeError) => void;
 }
 
 interface PortRecord<Meta = unknown> {
   readonly id: string;
   readonly bridge: Bridge<Meta>;
-  readonly expose: RouteMatcher;
   readonly origin: Origin<Meta>;
   readonly pending: Map<number, PendingCall>;
   readonly subscriptions: Map<number, Subscription>;
@@ -177,7 +171,7 @@ interface LinkRecord<Meta = unknown> {
 
 interface LocalSubscription {
   readonly route: string;
-  readonly callback: (payload: unknown) => void;
+  readonly callback: (...args: unknown[]) => void;
 }
 
 function collectHandlers(value: unknown, path: string[], out: Map<string, Handler>): void {
@@ -249,7 +243,7 @@ export class HubImpl<Meta = unknown> {
 
   // #region ports
 
-  attach(bridge: Bridge<Meta>, options: AttachOptions = {}): Port<Meta> {
+  attach(bridge: Bridge<Meta>): Port<Meta> {
     this.assertOpen();
     if (this.ports.has(bridge.info.id)) {
       throw new BridgeError(
@@ -261,7 +255,6 @@ export class HubImpl<Meta = unknown> {
     const record: PortRecord<Meta> = {
       id: bridge.info.id,
       bridge,
-      expose: compileMatcher(options.expose ?? []),
       origin: {
         bridgeId: bridge.info.id,
         chain: [],
@@ -402,16 +395,6 @@ export class HubImpl<Meta = unknown> {
 
     const target = this.resolveMount(frame.route);
     if (target) {
-      if (!record.expose.matches(frame.route)) {
-        this.fail(
-          record,
-          frame.id,
-          "Unauthorized",
-          `Port "${record.id}" may not reach "${frame.route}"`
-        );
-        return;
-      }
-
       const origin = this.originFor(record, frame.chain);
       if (!target.mount.authorize(origin)) {
         this.fail(
@@ -470,15 +453,6 @@ export class HubImpl<Meta = unknown> {
 
     const target = this.resolveMount(frame.route);
     if (target) {
-      if (!record.expose.matches(frame.route)) {
-        this.failSub(
-          record,
-          frame.id,
-          "Unauthorized",
-          `Port "${record.id}" may not reach "${frame.route}"`
-        );
-        return;
-      }
       if (!target.mount.authorize(this.originFor(record, frame.chain))) {
         this.failSub(
           record,
@@ -561,7 +535,7 @@ export class HubImpl<Meta = unknown> {
     const subscription = record.subscriptions.get(frame.id);
     if (!subscription) return;
     try {
-      subscription.callback(frame.payload);
+      subscription.callback(...frame.payload);
     } catch (error) {
       LOGGER.warn(
         { err: serializeError(error), bridge: record.id },
@@ -725,7 +699,7 @@ export class HubImpl<Meta = unknown> {
 
   private subscribeLocal(
     route: string,
-    callback: (payload: unknown) => void,
+    callback: (...args: unknown[]) => void,
     onError?: (error: BridgeError) => void
   ): () => void {
     if (!this.resolveMount(route)) {
@@ -772,7 +746,7 @@ export class HubImpl<Meta = unknown> {
   private subscribeVia(
     record: PortRecord<Meta>,
     route: string,
-    callback: (payload: unknown) => void,
+    callback: (...args: unknown[]) => void,
     onError?: (error: BridgeError) => void
   ): () => void {
     const id = ++record.nextId;
@@ -792,7 +766,7 @@ export class HubImpl<Meta = unknown> {
   private createEmitter(route: string): unknown {
     const build = (path: string[]): unknown => {
       const target = (...args: unknown[]): void => {
-        this.emit(route, path.join("."), args[0]);
+        this.emit(route, path.join("."), args);
       };
       return new Proxy(target, {
         get(_target, property) {
@@ -804,20 +778,20 @@ export class HubImpl<Meta = unknown> {
     return build([]);
   }
 
-  private emit(route: string, suffix: string, payload: unknown): void {
+  private emit(route: string, suffix: string, args: readonly unknown[]): void {
     const eventRoute = suffix ? `${route}.${suffix}` : route;
 
     for (const record of this.ports.values()) {
       for (const [id, subscription] of record.subscriptions) {
         if (subscription.route !== eventRoute) continue;
-        record.bridge.send({ t: "evt", id, payload });
+        record.bridge.send({ t: "evt", id, payload: args });
       }
     }
 
     for (const subscription of this.localSubs.values()) {
       if (subscription.route !== eventRoute) continue;
       try {
-        subscription.callback(payload);
+        subscription.callback(...args);
       } catch (error) {
         LOGGER.warn({ err: serializeError(error) }, "Bridge event subscriber threw");
       }

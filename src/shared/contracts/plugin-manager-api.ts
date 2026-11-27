@@ -173,9 +173,6 @@ export interface PluginRealmReport {
 
 /** @internal */
 export interface PluginManagerContract {
-  platform: NodeJS.Platform;
-  versions: NodeJS.ProcessVersions;
-
   list(): Promise<PluginManagerState>;
   setEnabled(id: string, enabled: boolean): Promise<PluginManagerState>;
   retry(id: string): Promise<PluginManagerState>;

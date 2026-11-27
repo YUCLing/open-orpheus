@@ -27,10 +27,11 @@ describe("collectRegistryEntries", () => {
   it("excludes the plugin framework from the plugin-manager realm", () => {
     const keys = collectRegistryEntries({ realm: "plugin-manager" }).map((entry) => entry.key);
 
-    expect(keys).toContain("@preload/bridge");
+    expect(keys).not.toContain("@preload/bridge");
     expect(keys).toContain("@preload/logger");
     expect(keys).toContain("@preload/util");
     expect(keys.some((key) => key.startsWith("@preload/plugin/"))).toBe(false);
+    expect(keys.some((key) => key.startsWith("@preload/transports/"))).toBe(false);
   });
 
   it("excludes the plugin framework itself", () => {

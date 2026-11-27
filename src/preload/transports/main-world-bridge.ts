@@ -16,7 +16,7 @@ import { BridgeError, serializeError, type Frame, type Result } from "@shared/br
 
 export interface MainWorldSurface {
   request(route: string, args: unknown[]): Promise<Result>;
-  subscribe(route: string, callback: (payload: unknown) => void): number;
+  subscribe(route: string, callback: (...args: unknown[]) => void): number;
   unsubscribe(id: number): void;
 }
 
@@ -39,7 +39,7 @@ export class MainWorldBridge implements Bridge<Realm> {
 
   private readonly handlers = new Set<(frame: Frame) => void>();
   private readonly pending = new Map<number, (result: Result) => void>();
-  private readonly subscriptions = new Map<number, (payload: unknown) => void>();
+  private readonly subscriptions = new Map<number, (...args: unknown[]) => void>();
   private nextId = 0;
   private closed = false;
 
@@ -86,7 +86,7 @@ export class MainWorldBridge implements Bridge<Realm> {
         const callback = this.subscriptions.get(frame.id);
         if (!callback) return;
         try {
-          callback(frame.payload);
+          callback(...frame.payload);
         } catch (error) {
           LOGGER.warn({ err: serializeError(error) }, "Main-world bridge subscriber threw");
         }
@@ -133,15 +133,15 @@ export class MainWorldBridge implements Bridge<Realm> {
     const id = ++this.nextId;
     return new Promise((resolve) => {
       this.pending.set(id, resolve);
-      this.inject({ t: "req", id, route, args, chain: [this.info.id] });
+      this.inject({ t: "req", id, route, args, chain: [] });
     });
   }
 
-  subscribe(route: string, callback: (payload: unknown) => void): number {
+  subscribe(route: string, callback: (...args: unknown[]) => void): number {
     if (this.closed) return -1;
     const id = ++this.nextId;
     this.subscriptions.set(id, callback);
-    this.inject({ t: "sub", id, route, chain: [this.info.id] });
+    this.inject({ t: "sub", id, route, chain: [] });
     return id;
   }
 

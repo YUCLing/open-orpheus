@@ -1,6 +1,6 @@
 # 参与贡献 Open Orpheus
 
-[English Version](docs/CONTRIBUTING_en.md)
+[English Version](docs/en/CONTRIBUTING.md)
 
 首先，感谢你愿意花时间为 Open Orpheus 做贡献！不论是提交 issue、改进文档还是贡献代码，每一份帮助都十分珍贵。
 
@@ -172,7 +172,7 @@ Issue 是反馈 Bug、提出功能建议或讨论项目方向的主要渠道。�
 
 唯一的硬性要求是：**提交的每一行你都得能自己解释。** 答不出「没有这个改动会怎样」「谁会遇到」「怎么验证过」的 PR，会在 review 里停下；长期没有回应的，可能会被关闭。
 
-具体标准、review 中的回答方式以及各类改动的前置讨论要求，见 [AI 辅助贡献政策](./docs/AI_POLICY.md)。
+具体标准、review 中的回答方式以及各类改动的前置讨论要求，见 [AI 辅助贡献政策](./docs/zh/AI_POLICY.md)。
 
 ### 关于 Codecov
 

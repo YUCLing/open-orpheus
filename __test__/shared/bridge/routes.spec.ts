@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { BridgeError, RouteTable, compileMatcher, compilePattern } from "@shared/bridge";
+import { BridgeError, RouteTable, compilePattern } from "@shared/bridge";
 
 describe("route patterns", () => {
   it("matches single-segment and remainder globs", () => {
@@ -14,14 +14,6 @@ describe("route patterns", () => {
     expect(() => compilePattern("manage.**.echo")).toThrowError(BridgeError);
     expect(() => compilePattern("")).toThrowError(BridgeError);
     expect(() => compilePattern("manage..echo")).toThrowError(BridgeError);
-  });
-
-  it("matches literal routes in an ingress ACL", () => {
-    const matcher = compileMatcher(["manage.**", "plugin.*.events"]);
-    expect(matcher.matches("manage.cache.getStats")).toBe(true);
-    expect(matcher.matches("plugin.example.events")).toBe(true);
-    expect(matcher.matches("lyrics.timeUpdate")).toBe(false);
-    expect(compileMatcher([]).matches("anything")).toBe(false);
   });
 });
 

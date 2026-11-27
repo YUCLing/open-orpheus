@@ -8,6 +8,7 @@
   import IconButton from "$lib/components/IconButton.svelte";
   import { cn } from "$lib/utils";
   import { getBridge } from "$lib/bridge";
+  import { platform } from "$lib/env";
   import type { DesktopLyricsContract } from "@shared/contracts/desktop-lyrics-api";
   import { inputRegionAttachment } from "$lib/inputRegion";
   import { lyricsBridgeEmitter, getLyrics, getSlogan, getPlayState, getTime } from "$lib/lyrics";
@@ -245,7 +246,7 @@
   >
     <div
       class="flex justify-center gap-2 {locked
-        ? api.platform === 'linux'
+        ? platform === 'linux'
           ? 'opacity-25 group-hover:opacity-100'
           : 'invisible group-hover:visible'
         : !enableFullInteraction

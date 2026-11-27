@@ -11,7 +11,7 @@ import { BridgeError, type Result } from "./protocol";
 
 export interface BridgeSurface {
   request(route: string, args: unknown[]): Promise<Result>;
-  subscribe(route: string, callback: (payload: unknown) => void): number;
+  subscribe(route: string, callback: (...args: unknown[]) => void): number;
   unsubscribe(id: number): void;
 }
 

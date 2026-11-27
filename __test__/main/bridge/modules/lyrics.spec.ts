@@ -1,3 +1,8 @@
+vi.mock("@main/bridge/window", async () => {
+  const { fakeMount } = await import("../../../helpers/fakeWindow");
+  return { mountIpcHandlers: fakeMount };
+});
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import { createFakeWindow } from "../../../helpers/fakeWindow";

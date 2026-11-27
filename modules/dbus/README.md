@@ -167,6 +167,6 @@ await service.dispose();
 The interface is defined by runtime introspection; a checked-in XML snapshot
 and the full user-facing documentation live in the repository:
 
-- [D-Bus services (English)](../../docs/DBUS_SERVICES_en.md)
-- [D-Bus 服务（中文）](../../docs/DBUS_SERVICES.md)
+- [D-Bus services (English)](../../docs/en/DBUS_SERVICES.md)
+- [D-Bus 服务（中文）](../../docs/zh/DBUS_SERVICES.md)
 - [Introspection XML](../../docs/resources/dbus/io.github.yucling.OpenOrpheus.Lyrics.xml)

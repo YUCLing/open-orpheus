@@ -7,6 +7,13 @@ import type {
 } from "@shared/contracts/plugin-manager-api";
 import { serializeRuntimeState } from "@shared/plugin/runtime-state";
 import { PreloadPluginLoader, type PreloadRequire } from "./loader";
+import {
+  createLazyMainWorldHost,
+  type LazyMainWorldHost,
+} from "@preload/transports/lazy-main-world";
+import type { HubImpl } from "@shared/bridge/hub";
+import type { Realm } from "@shared/bridge/realm";
+import type { PluginMainWorldHost } from "@shared/plugin/realms/preload/index";
 import { createRegistry, type RegistryLoad } from "@shared/plugin/registry";
 import { LOADED_REALM_IDS } from "virtual:open-orpheus/realm-runtime";
 
@@ -26,6 +33,12 @@ export interface InstallPreloadPluginsOptions {
   /** Receives the loader before bootstrap, so a window can expose host APIs. */
   onControl?: (control: PreloadRealmControl) => void;
   beforeDeactivate?: (id: string, desired: PluginDesiredState) => void | Promise<void>;
+  /**
+   * Hub to publish plugin APIs on. Windows that already expose `__ooBridge`
+   * for their own UI pass theirs; otherwise a hub/surface is created lazily on
+   * the first `runtime.mainWorld.mount`.
+   */
+  hub?: HubImpl<Realm>;
 }
 
 /**
@@ -51,11 +64,14 @@ export async function installPreloadPlugins(
     resolveReady = resolve;
   });
 
+  const lazyMainWorld: LazyMainWorldHost | null = options.hub ? null : createLazyMainWorldHost();
+  const mainWorld: PluginMainWorldHost = options.hub ?? lazyMainWorld!;
   const current = new PreloadPluginLoader({
     sources: new Map(),
     registry: createRegistry(load),
     requireModule: preloadRequire,
     beforeDeactivate: options.beforeDeactivate,
+    mainWorld,
     onStatus: (id, snapshot) => {
       electron.ipcRenderer.send("plugins.realmReport", {
         realm,
@@ -71,6 +87,7 @@ export async function installPreloadPlugins(
 
   window.addEventListener("unload", () => {
     void current.deactivateAll();
+    lazyMainWorld?.dispose();
   });
 
   // Events that arrive while the initial snapshot is loading must be applied

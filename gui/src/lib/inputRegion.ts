@@ -3,6 +3,7 @@ import type { Attachment } from "svelte/attachments";
 import type { InputRegionContract } from "@shared/contracts/input-region-api";
 
 import { getBridge } from "./bridge";
+import { platform } from "./env";
 
 const api = getBridge<InputRegionContract>("inputRegion");
 const inputRegionElements: Element[] = [];
@@ -11,7 +12,7 @@ let rAFId: number | null = null;
 const cachedBounds: number[] = [];
 
 export async function refreshInputRegion() {
-  if (api.platform === "linux") {
+  if (platform === "linux") {
     return await api.setInputRegions(
       inputRegionElements.map((v) => {
         const bounding = v.getBoundingClientRect();
@@ -70,7 +71,7 @@ function tick() {
 export function addInputRegion(el: Element) {
   inputRegionElements.push(el);
 
-  if (api.platform === "linux") {
+  if (platform === "linux") {
     const rect = el.getBoundingClientRect();
     cachedBounds.push(rect.top, rect.left, rect.width, rect.height);
 
@@ -88,13 +89,13 @@ export function addInputRegion(el: Element) {
 export function removeInputRegion(el: Element) {
   const index = inputRegionElements.indexOf(el);
   if (index > -1) {
-    if (api.platform === "linux") {
+    if (platform === "linux") {
       cachedBounds.splice(index * 4, 4);
     }
     inputRegionElements.splice(index, 1);
   }
 
-  if (api.platform === "linux") {
+  if (platform === "linux") {
     if (rAFId && inputRegionElements.length === 0) {
       cancelAnimationFrame(rAFId);
       rAFId = null;

@@ -9,7 +9,8 @@ import { dragWindow } from "@open-orpheus/window";
 
 import { guiUrl, mainWindow, ManagedWindow, OnDemandWindow, switchWindowPolicy } from "../window";
 import { sendIfAlive } from "../util/send";
-import { registerIpcHandlers } from "../bridge/register";
+import type { Mount } from "@shared/bridge/hub";
+import { mountIpcHandlers } from "../bridge/window";
 import { SETTINGS } from "@shared/settings";
 import { toError } from "@shared/util";
 import { MiniPlayerContract } from "@shared/contracts/mini-player-api";
@@ -344,8 +345,12 @@ packManager.on("skin2packloaded", async (event) => {
   updateStyle(style as MiniPlayerStyle);
 });
 
+let miniPlayerEvents: Mount<MiniPlayerContract>["emit"] | null = null;
+
 function sendToMiniPlayer(event: string, data: unknown) {
-  window.send(`miniPlayer.${event}`, data);
+  if (!miniPlayerEvents) return;
+  const emit = miniPlayerEvents as unknown as Record<string, (payload: unknown) => void>;
+  emit[event]?.(data);
 }
 
 export function updatePlayInfo(info: MiniPlayerPlayInfo | null) {
@@ -444,7 +449,7 @@ function setupMiniPlayerWindow(wnd: BrowserWindow): BrowserWindow {
     LOGGER.error({ err: toError(error) }, "Failed to load mini player window");
   });
 
-  registerIpcHandlers<MiniPlayerContract>(wnd.webContents, "miniPlayer", {
+  const mount = mountIpcHandlers<MiniPlayerContract>(wnd.webContents, "miniPlayer", {
     requestFullUpdate: async () => getFullState(),
     dragWindow: async () => {
       if (wnd.isDestroyed()) return;
@@ -455,6 +460,11 @@ function setupMiniPlayerWindow(wnd: BrowserWindow): BrowserWindow {
       sendIfAlive(mainWindow, "channel.call", cmd, ...args);
     },
   });
+  miniPlayerEvents = mount.emit;
+  wnd.on("closed", () => {
+    miniPlayerEvents = null;
+  });
+
   registerInputRegionHandlers(wnd);
   registerLyricsHandlers(wnd);
   return wnd;

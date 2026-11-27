@@ -18,6 +18,7 @@ import { plugins as pluginsDir } from "../folders";
 import { registerShutdownTask } from "../lifecycle";
 import { checkEnvFlagPresent } from "../util/env";
 
+import { notifyPluginManagerChanged } from "../windows/plugin-manager-events";
 import { resolvePluginCatalog, type PluginCandidate, type PluginCatalog } from "./catalog";
 import { discoverPluginSources, loadDiscoveredPlugin, type PluginLocation } from "./discover";
 import { PluginLoader } from "./loader";
@@ -112,9 +113,7 @@ export async function installPluginSystem(): Promise<PluginLoader | null> {
   }
 
   const notifyPluginManager = () => {
-    for (const contents of webContents.getAllWebContents()) {
-      contents.send("plugin.changed");
-    }
+    notifyPluginManagerChanged();
   };
 
   const selected = [...catalog.selected.values()];

@@ -34,7 +34,7 @@ export type Frame =
     }
   | ({ readonly t: "res"; readonly id: number } & Result)
   | ({ readonly t: "sres"; readonly id: number } & DistributionResult)
-  | { readonly t: "evt"; readonly id: number; readonly payload: unknown }
+  | { readonly t: "evt"; readonly id: number; readonly payload: readonly unknown[] }
   | { readonly t: "unsub"; readonly id: number }
   | { readonly t: "cancel"; readonly id: number };
 

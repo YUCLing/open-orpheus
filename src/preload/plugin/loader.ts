@@ -12,7 +12,11 @@ import {
 } from "@shared/plugin/registry";
 import { toError } from "@shared/util";
 
-import type { PluginModule, PluginRuntime } from "@shared/plugin/realms/preload/index";
+import type {
+  PluginMainWorldHost,
+  PluginModule,
+  PluginRuntime,
+} from "@shared/plugin/realms/preload/index";
 
 /** Only Electron is available to an evaluated preload bundle. */
 export type PreloadRequire = (id: string) => unknown;
@@ -63,6 +67,12 @@ export interface PreloadPluginLoaderOptions {
   beforeDeactivate?: (id: string, desired: PluginDesiredState) => void | Promise<void>;
   /** Soft per-plugin activation and cleanup deadline. */
   activationTimeoutMs?: number;
+  /**
+   * Host that publishes plugin main-world APIs. `installPreloadPlugins`
+   * supplies a lazily created one; direct loader users must provide their own
+   * or `mainWorld.mount` throws.
+   */
+  mainWorld?: PluginMainWorldHost;
 }
 
 export enum PreloadPluginStatus {
@@ -106,6 +116,9 @@ export class PreloadPluginLoader {
     desired: PluginDesiredState
   ) => void | Promise<void>;
   private readonly activationTimeoutMs?: number;
+  private readonly mainWorld: PluginMainWorldHost;
+  /** Main-world mounts owned by one plugin epoch. */
+  private readonly mainWorldMounts = new Map<string, Array<{ dispose(): void }>>();
 
   constructor(options: PreloadPluginLoaderOptions) {
     this.evaluate =
@@ -115,6 +128,11 @@ export class PreloadPluginLoader {
     this.onStatus = options.onStatus;
     this.beforeDeactivate = options.beforeDeactivate;
     this.activationTimeoutMs = options.activationTimeoutMs;
+    this.mainWorld = options.mainWorld ?? {
+      mount: () => {
+        throw new Error("No main-world bridge host is installed for this realm");
+      },
+    };
 
     for (const [id, source] of options.sources) {
       this.registerSource(id, async () => source);
@@ -279,7 +297,47 @@ export class PreloadPluginLoader {
   }
 
   private runtimeFor(id: string): PluginRuntime {
-    return { registry: this.runtimeBase.registry, plugins: this.pluginRegistry.forPlugin(id) };
+    return {
+      registry: this.runtimeBase.registry,
+      plugins: this.pluginRegistry.forPlugin(id),
+      mainWorld: {
+        mount: (route, impl) => this.mountMainWorld(id, route, impl),
+      },
+    };
+  }
+
+  /**
+   * Publish a plain-object API from a plugin realm into the main world.
+   *
+   * Handlers are adapted to the hub's context-first signature, so plugins keep
+   * writing ordinary methods; the route is disposed with the plugin epoch.
+   */
+  private mountMainWorld(
+    id: string,
+    route: string,
+    impl: Record<string, unknown>
+  ): { dispose(): void } {
+    const mount = this.mainWorld.mount(route, adaptMainWorldHandlers(impl) as never);
+    const mounts = this.mainWorldMounts.get(id) ?? [];
+    mounts.push(mount);
+    this.mainWorldMounts.set(id, mounts);
+
+    return {
+      dispose: () => {
+        mount.dispose();
+        const current = this.mainWorldMounts.get(id);
+        if (!current) return;
+        const index = current.indexOf(mount);
+        if (index !== -1) current.splice(index, 1);
+      },
+    };
+  }
+
+  private disposeMainWorld(id: string): void {
+    const mounts = this.mainWorldMounts.get(id);
+    if (!mounts) return;
+    this.mainWorldMounts.delete(id);
+    for (const mount of mounts) mount.dispose();
   }
 
   private loadPluginModule(id: string): Promise<PluginModule> {
@@ -321,6 +379,7 @@ export class PreloadPluginLoader {
     this.registrySourceMap.delete(id);
     this.moduleCache.delete(id);
     this.pendingRemovals.delete(id);
+    this.disposeMainWorld(id);
     this.pluginRegistry.forget(id);
   }
 
@@ -396,10 +455,12 @@ export class PreloadPluginLoader {
             : { enabled: false, revision: 0 };
           await this.beforeDeactivate?.(id, desired);
           await module.deactivate?.();
+          this.disposeMainWorld(id);
         },
       },
       onChange: (snapshot) => {
         if (snapshot.state.kind === LifecycleStateKind.Failed) {
+          this.disposeMainWorld(id);
           LOGGER.error(
             {
               pluginId: id,
@@ -495,4 +556,19 @@ function toPluginModule(imported: unknown, id: string): PluginModule {
     throw new Error(`Plugin ${id} exports a non-function deactivate in its preload realm`);
   }
   return candidate as PluginModule;
+}
+
+function adaptMainWorldHandlers(impl: Record<string, unknown>): Record<string, unknown> {
+  const adapted: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(impl)) {
+    if (typeof value === "function") {
+      adapted[key] = (_ctx: unknown, ...args: unknown[]) =>
+        (value as (...args: unknown[]) => unknown)(...args);
+      continue;
+    }
+    if (value !== null && typeof value === "object" && !Array.isArray(value)) {
+      adapted[key] = adaptMainWorldHandlers(value as Record<string, unknown>);
+    }
+  }
+  return adapted;
 }

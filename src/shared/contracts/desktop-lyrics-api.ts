@@ -1,7 +1,6 @@
 import type { DesktopLyricsPlayInfo, LyricsStyle } from "@shared/types/desktop-lyrics";
 
 export interface DesktopLyricsContract {
-  platform: NodeJS.Platform;
   events: {
     styleUpdate(callback: (style: LyricsStyle) => void): void;
     lockUpdate(callback: (locked: boolean) => void): void;

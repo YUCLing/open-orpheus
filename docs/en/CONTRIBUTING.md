@@ -1,6 +1,6 @@
 # Contributing to Open Orpheus
 
-[中文版](../CONTRIBUTING.md)
+[中文版](../../CONTRIBUTING.md)
 
 First off, thank you for taking the time to contribute to Open Orpheus! Whether it's filing a bug report, improving documentation, or submitting code, every contribution matters.
 
@@ -15,7 +15,7 @@ First off, thank you for taking the time to contribute to Open Orpheus! Whether 
 
 ## Code of Conduct
 
-Please be kind and respectful in all interactions. We want Open Orpheus to be a welcoming community for everyone. See [CODE_OF_CONDUCT_en.md](./CODE_OF_CONDUCT_en.md) for the full text.
+Please be kind and respectful in all interactions. We want Open Orpheus to be a welcoming community for everyone. See [CODE_OF_CONDUCT.md](./CODE_OF_CONDUCT.md) for the full text.
 
 ## Project Overview
 
@@ -172,7 +172,7 @@ Using AI to draft code, write tests, or improve docs is fine. We don't ask you t
 
 There is one hard requirement: **you must be able to explain every line you submit.** A pull request that cannot answer "what breaks without this," "who runs into it," or "how did you verify it" will stall in review — and may be closed if it goes quiet.
 
-See the [AI-Assisted Contribution Policy](./AI_POLICY_en.md) for the full standard, how to answer in review, and when to discuss scope first.
+See the [AI-Assisted Contribution Policy](./AI_POLICY.md) for the full standard, how to answer in review, and when to discuss scope first.
 
 ### Codecov
 

@@ -3,6 +3,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeWindow } from "../../../helpers/fakeWindow";
 
 // The settings store needs a native sqlite database, so it is faked here.
+vi.mock("@main/bridge/window", async () => {
+  const { fakeMount } = await import("../../../helpers/fakeWindow");
+  return { mountIpcHandlers: fakeMount };
+});
+
 vi.mock("@main/settings", async () => {
   const Emittery = (await import("emittery")).default;
   return {

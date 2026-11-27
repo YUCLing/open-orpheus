@@ -29,10 +29,10 @@ function remoteFixture() {
   const [serverSide, clientSide] = memoryPair();
   const serverHub = createHub();
   const mount = serverHub.mount<DemoContract>("demo", implementation as never);
-  serverHub.attach(serverSide, { expose: ["demo.**"] });
+  serverHub.attach(serverSide);
 
   const clientHub = createHub();
-  const port = clientHub.attach(clientSide, { expose: [] });
+  const port = clientHub.attach(clientSide);
 
   return { serverHub, clientHub, mount, port };
 }
@@ -86,28 +86,14 @@ describe("hub over a pair of bridges", () => {
     await expect(demo.fail()).rejects.toMatchObject({ code: "RemoteError", message: "boom" });
   });
 
-  it("rejects unexposed routes", async () => {
-    const [serverSide, clientSide] = memoryPair();
-    const serverHub = createHub();
-    serverHub.mount<DemoContract>("demo", implementation as never);
-    serverHub.attach(serverSide, { expose: [] });
-
-    const clientHub = createHub();
-    const port = clientHub.attach(clientSide, { expose: [] });
-
-    await expect(clientHub.connect<DemoContract>(port, "demo").echo("x")).rejects.toMatchObject({
-      code: "Unauthorized",
-    });
-  });
-
   it("honours per-mount authorization", async () => {
     const [serverSide, clientSide] = memoryPair();
     const serverHub = createHub();
     serverHub.mount<DemoContract>("demo", implementation as never, { authorize: () => false });
-    serverHub.attach(serverSide, { expose: ["**"] });
+    serverHub.attach(serverSide);
 
     const clientHub = createHub();
-    const port = clientHub.attach(clientSide, { expose: [] });
+    const port = clientHub.attach(clientSide);
 
     await expect(clientHub.connect<DemoContract>(port, "demo").echo("x")).rejects.toMatchObject({
       code: "Unauthorized",
@@ -144,13 +130,13 @@ describe("hub over a pair of bridges", () => {
       slow: implementation.slow,
       nested: implementation.nested,
     } as never);
-    serverHub.attach(serverA, { expose: ["**"] });
-    serverHub.attach(serverB, { expose: ["**"] });
+    serverHub.attach(serverA);
+    serverHub.attach(serverB);
 
     const hubA = createHub();
     const hubB = createHub();
-    const portA = hubA.attach(clientA, { expose: [] });
-    const portB = hubB.attach(clientB, { expose: [] });
+    const portA = hubA.attach(clientA);
+    const portB = hubB.attach(clientB);
 
     const [a, b] = await Promise.all([
       hubA.connect<DemoContract>(portA, "demo").echo("a"),
@@ -167,12 +153,12 @@ describe("hub over a pair of bridges", () => {
     const [relayOutB] = memoryPair();
 
     const clientHub = createHub();
-    const clientPort = clientHub.attach(clientSide, { expose: [] });
+    const clientPort = clientHub.attach(clientSide);
 
     const relay = createHub();
-    const down = relay.attach(relayIn, { expose: ["**"] });
-    const upA = relay.attach(relayOutA, { expose: [] });
-    const upB = relay.attach(relayOutB, { expose: [] });
+    const down = relay.attach(relayIn);
+    const upA = relay.attach(relayOutA);
+    const upB = relay.attach(relayOutB);
     relay.bridge(down, upA, { routes: { "**": "$1" } });
     relay.bridge(down, upB, { routes: { "**": "$1" } });
 
@@ -186,16 +172,16 @@ describe("hub over a pair of bridges", () => {
     const [relayOut, serverSide] = memoryPair();
 
     const clientHub = createHub();
-    const clientPort = clientHub.attach(clientSide, { expose: [] });
+    const clientPort = clientHub.attach(clientSide);
 
     const relay = createHub();
-    const down = relay.attach(relayIn, { expose: ["**"] });
-    const up = relay.attach(relayOut, { expose: [] });
+    const down = relay.attach(relayIn);
+    const up = relay.attach(relayOut);
     relay.bridge(down, up, { routes: { "demo.**": "demo.$1" }, timeoutMs: 25 });
 
     const serverHub = createHub();
     serverHub.mount<DemoContract>("demo", implementation as never);
-    serverHub.attach(serverSide, { expose: ["demo.**"] });
+    serverHub.attach(serverSide);
 
     await expect(clientHub.connect<DemoContract>(clientPort, "demo").slow()).rejects.toMatchObject({
       code: "Timeout",
@@ -209,11 +195,11 @@ describe("relay pipeline", () => {
     const [preloadUp, mainEnd] = memoryPair();
 
     const renderer = createHub();
-    const rendererPort = renderer.attach(rendererEnd, { expose: [] });
+    const rendererPort = renderer.attach(rendererEnd);
 
     const preload = createHub();
-    const downstream = preload.attach(preloadDown, { expose: ["**"] });
-    const upstream = preload.attach(preloadUp, { expose: [] });
+    const downstream = preload.attach(preloadDown);
+    const upstream = preload.attach(preloadUp);
     const link = preload.bridge(downstream, upstream, {
       routes: {
         "manage.**": "manage.$1",
@@ -224,7 +210,7 @@ describe("relay pipeline", () => {
     const main = createHub();
     main.mount<DemoContract>("manage", implementation as never);
     const pluginMount = main.mount<DemoContract>("plugin.example", implementation as never);
-    main.attach(mainEnd, { expose: ["manage.**", "plugin.example.**"] });
+    main.attach(mainEnd);
 
     return { renderer, rendererPort, preload, downstream, upstream, link, main, pluginMount };
   }

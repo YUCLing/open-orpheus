@@ -1,12 +1,12 @@
 import os from "node:os";
 
-import { registerIpcHandlers } from "../register";
 import { InputRegionContract } from "@shared/contracts/input-region-api";
 import { ManagedWindow } from "../../window";
+import { mountIpcHandlers } from "../window";
 
 export function registerInputRegionHandlers(wnd: Electron.BrowserWindow) {
-  registerIpcHandlers<InputRegionContract>(wnd.webContents, "inputRegion", {
-    setInputRegions: async (event, regions) => {
+  mountIpcHandlers<InputRegionContract>(wnd.webContents, "inputRegion", {
+    setInputRegions: async (_ctx, regions) => {
       LOGGER.trace(
         { platform: os.platform(), regionCount: regions.length },
         "Input region update received"
