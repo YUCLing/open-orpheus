@@ -10,7 +10,8 @@ import WebPack from "../packs/WebPack";
 import { log, wasm as wasmDir } from "../folders";
 import { httpCacheStorage, lyricCacheManager, playCacheManager } from "../cache";
 import { checkUpdate } from "../update";
-import { registerIpcHandlers } from "../bridge/register";
+import type { Mount } from "@shared/bridge/hub";
+import { mountIpcHandlers } from "../bridge/window";
 import type { ManageContract } from "@shared/contracts/manage-api";
 import registerAsProtocolClient, {
   getProtocolClientName,
@@ -35,18 +36,23 @@ const manageWindowOptions = {
   },
 } satisfies BrowserWindowConstructorOptions;
 
+let manageEvents: Mount<ManageContract>["emit"] | null = null;
+
 class ManageWindow extends ManagedWindow {
   constructor() {
     super();
     this.on("unbind", () => {
-      if (manageWndInstance === this) manageWndInstance = null;
+      if (manageWndInstance === this) {
+        manageWndInstance = null;
+        manageEvents = null;
+      }
       LOGGER.debug({ windowId: this.id }, "Manage window closed");
     });
 
     const manageWnd = this.createBrowserWindow(manageWindowOptions);
     this.hideMenuBar();
     this.loadGuiRoute("/");
-    registerIpcHandlers<ManageContract>(manageWnd.webContents, "manage", {
+    const mount = mountIpcHandlers<ManageContract>(manageWnd.webContents, "manage", {
       getFont: async () => font,
       checkUpdate: async (event, ignoreCache = false) => await checkUpdate(ignoreCache),
       openPluginManager: async () => showPluginManagerWindow(),
@@ -169,6 +175,7 @@ class ManageWindow extends ManagedWindow {
         },
       },
     });
+    manageEvents = mount.emit;
     registerSettingsHandlers(manageWnd);
     LOGGER.info({ windowId: this.id }, "Manage window created");
   }
@@ -185,5 +192,5 @@ export default function showManageWindow() {
 }
 
 export function setManageWindowFont(font: string | null) {
-  manageWndInstance?.send("manage.setFont", font);
+  manageEvents?.setFont(font);
 }

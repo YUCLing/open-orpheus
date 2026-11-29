@@ -6,7 +6,7 @@
 ![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/YUCLing/open-orpheus/total)
 ![GitHub Repo stars](https://img.shields.io/github/stars/YUCLing/open-orpheus)
 
-[English Version](docs/README_en.md)
+[English Version](docs/en/README.md)
 
 一个对网易云音乐 Orpheus 浏览器宿主的开源实现。
 
@@ -120,10 +120,10 @@ Open Orpheus 在首次启动时如果检测到资源缺失，会自动从网易�
 
 ## 使用文档
 
-- [Wayland 窗口规则配置文档](./docs/WM_RULES.md)
-- [D-Bus 服务文档](./docs/DBUS_SERVICES.md)
-- [日志配置文档](./docs/LOGGING.md)
-- [插件开发文档](./docs/PLUGIN_DEVELOPMENT.md)
+- [Wayland 窗口规则配置文档](./docs/zh/WM_RULES.md)
+- [D-Bus 服务文档](./docs/zh/DBUS_SERVICES.md)
+- [日志配置文档（英文）](./docs/en/LOGGING.md)
+- [插件开发文档](./docs/zh/PLUGIN_DEVELOPMENT.md)
 
 ## 免责声明
 

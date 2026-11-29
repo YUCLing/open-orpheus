@@ -1,5 +1,7 @@
 # D-Bus 服务
 
+[English Version](../en/DBUS_SERVICES.md)
+
 Open Orpheus 在 Linux 上会通过会话总线（session bus）提供只读的 D-Bus 服务，供外部歌词显示、桌面组件、脚本等读取当前歌词与曲目信息。服务随应用启动而注册，不需要额外开关。
 
 > 运行时自省（introspection）是唯一权威的接口定义。本文档以及仓库中检入的 XML 快照仅用于阅读和代码生成；如果二者与运行中的服务不一致，以运行时自省结果为准。
@@ -29,7 +31,7 @@ busctl --user introspect \
 ```
 
 仓库中也提供了一份由接口自动生成的 XML 快照：
-[`docs/resources/dbus/io.github.yucling.OpenOrpheus.Lyrics.xml`](./resources/dbus/io.github.yucling.OpenOrpheus.Lyrics.xml)。
+[`docs/resources/dbus/io.github.yucling.OpenOrpheus.Lyrics.xml`](../resources/dbus/io.github.yucling.OpenOrpheus.Lyrics.xml)。
 
 ### 快速开始
 

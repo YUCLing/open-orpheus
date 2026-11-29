@@ -1,6 +1,7 @@
 <script lang="ts">
   import { Button } from "$lib/components/ui/button";
   import { getBridge } from "$lib/bridge";
+  import { versions } from "$lib/env";
   import type { ManageContract } from "@shared/contracts/manage-api";
 
   import MessageCircleWarning from "@lucide/svelte/icons/message-circle-warning";
@@ -30,5 +31,5 @@
   >
 </div>
 <p class="mt-2 text-sm text-gray-400">
-  Node.JS {api.versions.node} | Chromium {api.versions.chrome} | Electron {api.versions.electron}
+  Node.JS {versions.node} | Chromium {versions.chrome} | Electron {versions.electron}
 </p>

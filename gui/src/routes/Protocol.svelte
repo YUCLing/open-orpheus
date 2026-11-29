@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { ManageContract } from "@shared/contracts/manage-api";
   import { getBridge } from "$lib/bridge";
+  import { platform } from "$lib/env";
   import { Button } from "$lib/components/ui/button";
 
   const api = getBridge<ManageContract>("manage");
@@ -19,7 +20,7 @@
 {:then isClient}
   {#if isClient}
     <p class="my-4 text-gray-700">当前已是网易云音乐 URL 协议客户端。</p>
-    {#if api.platform !== "linux"}
+    {#if platform !== "linux"}
       <!-- Unregistering is impossible on Linux -->
       <Button
         onclick={async () => {

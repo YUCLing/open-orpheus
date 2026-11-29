@@ -1,12 +1,9 @@
-import type { PluginRegistry, Registry } from "@shared/plugin/registry";
+import type { PreloadRealmModule, PreloadRealmRuntime } from "../common/index";
+
+export type { PluginMainWorldHost } from "../common/index";
 
 /** Everything a plugin's preload-realm module is handed. */
-export interface PluginRuntime {
-  /** The generated interface registry for the preload realm. */
-  registry: Registry;
-  /** The preload realm's plugin-contributed exports, keyed by plugin id. */
-  plugins: PluginRegistry;
-}
+export type PluginRuntime = PreloadRealmRuntime;
 
 /**
  * The named exports a plugin's preload entry must provide.
@@ -14,7 +11,4 @@ export interface PluginRuntime {
  * Preload entries are evaluated as CJS bundles; the plugin exposes the same
  * `activate`/`deactivate` lifecycle as the main realm.
  */
-export interface PluginModule {
-  activate(runtime: PluginRuntime): void | Promise<void>;
-  deactivate?(): void | Promise<void>;
-}
+export type PluginModule = PreloadRealmModule;

@@ -1,6 +1,6 @@
 # AI 辅助贡献政策
 
-[English Version](./AI_POLICY_en.md)
+[English Version](../en/AI_POLICY.md)
 
 本政策适用于本仓库的所有 Pull Request，以及围绕 PR 展开的 issue、评论与 review 讨论。
 

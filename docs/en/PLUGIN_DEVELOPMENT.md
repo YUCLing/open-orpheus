@@ -3,7 +3,7 @@
 This guide covers the plugin manifest, the three plugin realms, the generated
 type package, lifecycle behavior, configuration UI, packaging, and debugging.
 
-[中文版本](./PLUGIN_DEVELOPMENT.md)
+[中文版本](../zh/PLUGIN_DEVELOPMENT.md)
 
 > **Experimental.** The plugin system is under active development. Expect
 > breaking changes at any time, including manifest fields, realm behavior, the
@@ -62,7 +62,7 @@ configuration panel.
 The template repository root **is** the plugin package: `metadata.json`, `src/`,
 `tsdown.config.ts`, and `dist/` live at the top level. In this monorepo the same
 package is vendored as
-[`packages/plugin-builtin-example-plugin`](../packages/plugin-builtin-example-plugin).
+[`packages/plugin-builtin-example-plugin`](../../packages/plugin-builtin-example-plugin).
 
 ### Manual setup
 
@@ -181,6 +181,28 @@ register a configuration panel (see below). It runs in the plugin manager's
 preload context, so renderer UI must either be injected with
 `contextBridge.executeInMainWorld` or loaded as a renderer script served through
 the plugin's `assets://` URLs.
+
+Publish an API to that renderer through the host bridge instead of binding a
+`window` key yourself:
+
+```ts
+export const activate: PluginModule["activate"] = (runtime: PluginRuntime) => {
+  runtime.mainWorld.mount("examplePlugin", {
+    getPlaybackState: () => ({ ...playback }),
+  });
+};
+```
+
+The mount belongs to the current activation epoch: disabling the plugin disposes
+it and enabling it again mounts the new handlers, so no `window` property is
+ever rebound. The panel bundles `@open-orpheus/plugin-api/client` and calls
+`connect<Api>("examplePlugin")`; the host activates that realm before mounting
+the panel, so the API is available.
+
+For a plain renderer global instead of a bridge route, use
+`runtime.mainWorld.expose("myPlugin", api)`. It defines `window.myPlugin`,
+works from the preload realm, and is removed when the plugin epoch ends;
+re-enabling overwrites it rather than rebinding a `contextBridge` key.
 
 ## Host registry
 
@@ -357,9 +379,9 @@ Rules:
 - `mount()` may be async, and the cleanup it returns may return a promise. The
   host awaits cleanup and reports failures as configuration diagnostics.
 - The panel runs as browser ESM. It has no direct Node or Electron access. To
-  expose host data, use the plugin-manager preload realm and
-  `contextBridge`; the host activates that realm before mounting the panel when
-  the plugin declares it.
+  expose host data, publish it from the plugin-manager preload realm with
+  `runtime.mainWorld.mount(...)`; the host activates that realm before mounting
+  the panel when the plugin declares it.
 - Throw only for genuine errors; failures are reported per plugin and do not
   disable the plugin's other realms.
 - A plugin may declare `configuration`, a `plugin-manager` realm, or both.

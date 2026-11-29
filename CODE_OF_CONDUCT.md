@@ -1,6 +1,6 @@
 # 行为准则
 
-[English Version](docs/CODE_OF_CONDUCT_en.md)
+[English Version](docs/en/CODE_OF_CONDUCT.md)
 
 ## 我们的承诺
 

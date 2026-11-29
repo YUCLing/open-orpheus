@@ -13,7 +13,8 @@ import {
 import type { Dirent } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import ts from "typescript";
 
@@ -30,7 +31,8 @@ import type { TypeOnlySdkConfig } from "../../../tools/registry/realms.types.ts"
 /**
  * Generate the self-contained `@open-orpheus/plugin-api` type package.
  *
- * This pipeline only produces declarations. Each realm's runtime registry is a
+ * This pipeline produces the realm declarations plus the small runtime client
+ * plugin scripts bundle (`runtime/index.ts`). Each realm's runtime registry is a
  * separate build-time concern (`tools/forge/plugins/RegistryPlugin.ts`, served as
  * `virtual:open-orpheus/registry[/<realm>]`); the two share only the reader in
  * `tools/registry/scan.ts`.
@@ -80,6 +82,8 @@ export function generateApi(): number {
 
   addDeclarationExtensions(DIST);
 
+  generateClient();
+
   downgradeEnums();
 
   assertKeyvVersion();
@@ -99,6 +103,35 @@ export function generateApi(): number {
  * wildcard, and removing a declaration while other declarations still import
  * it leaves the emitted tree inconsistent.
  */
+function generateClient(): void {
+  const outDir = path.join(DIST, "client");
+  const options: ts.CompilerOptions = {
+    ...readCompilerOptions(ROOT),
+    declaration: true,
+    emitDeclarationOnly: false,
+    noEmit: false,
+    outDir,
+    rootDir: path.join(PACKAGE_ROOT, "runtime"),
+    module: ts.ModuleKind.ESNext,
+    target: ts.ScriptTarget.ES2022,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    allowImportingTsExtensions: false,
+    types: [],
+  };
+
+  const program = ts.createProgram([path.join(PACKAGE_ROOT, "runtime/index.ts")], options);
+  const blocking = ts
+    .getPreEmitDiagnostics(program)
+    .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
+  if (blocking.length > 0) throw new Error(formatDiagnostics(blocking));
+
+  const emitResult = program.emit();
+  const emitErrors = emitResult.diagnostics.filter(
+    (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error
+  );
+  if (emitErrors.length > 0) throw new Error(formatDiagnostics(emitErrors));
+}
+
 function generateRealm(realm: RealmBuild): number {
   const entries = collectRegistryEntries({ root: ROOT, realm: realm.id });
 
@@ -1077,6 +1110,7 @@ function assertConsumable(): void {
         'import type * as preload from "@open-orpheus/plugin-api/preload";',
         'import type * as pluginManager from "@open-orpheus/plugin-api/plugin-manager";',
         'import type * as configuration from "@open-orpheus/plugin-api/configuration";',
+        'import * as client from "@open-orpheus/plugin-api/client";',
         'import type { LoadedModule, RegistryLoad } from "@open-orpheus/plugin-api";',
         'import type { PlaybackMode } from "@open-orpheus/plugin-api/host/src/shared/types/playback-mode.js";',
         'import type { PlaybackStatus } from "@open-orpheus/plugin-api/host/src/main/playback/types.js";',
@@ -1090,6 +1124,7 @@ function assertConsumable(): void {
         "export type Preload = typeof preload;",
         "export type PluginManager = typeof pluginManager;",
         "export type Configuration = typeof configuration;",
+        "export type Client = typeof client;",
         "export type MainPluginModule = main.PluginModule;",
         "export type PreloadPluginModule = preload.PluginModule;",
         "export type PluginManagerPluginModule = pluginManager.PluginModule;",
@@ -1137,6 +1172,34 @@ function assertConsumable(): void {
         },
       },
     ];
+
+    const clientModule = path.join(packageDir, "dist", "client", "index.js");
+    if (!existsSync(clientModule)) {
+      throw new Error("Packed plugin API is missing the ./client runtime entry");
+    }
+    try {
+      execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          [
+            "const m = await import(process.argv[1]);",
+            'if (typeof m.connect !== "function" || typeof m.createClient !== "function" || typeof m.BridgeRequestError !== "function") {',
+            '  console.error("missing client exports", Object.keys(m));',
+            "  process.exit(3);",
+            "}",
+          ].join("\n"),
+          pathToFileURL(clientModule).href,
+        ],
+        { stdio: "pipe" }
+      );
+    } catch (error) {
+      throw new Error(
+        "Packed plugin API ./client entry cannot be loaded outside the repository:\n" +
+          (error instanceof Error ? error.message : String(error))
+      );
+    }
 
     for (const check of checks) {
       const program = ts.createProgram([consumerPath], {
@@ -1234,5 +1297,5 @@ const invokedDirectly =
 
 if (invokedDirectly) {
   const declarations = generateApi();
-  console.log(`Built @open-orpheus/plugin-api: ${declarations} declaration files (types only)`);
+  console.log(`Built @open-orpheus/plugin-api: ${declarations} declaration files + client runtime`);
 }

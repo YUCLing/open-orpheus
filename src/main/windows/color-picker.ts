@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { BrowserWindow } from "electron";
 
 import { ManagedWindow } from "@main/window";
-import { registerIpcHandlers } from "@main/bridge/register";
+import { mountIpcHandlers } from "@main/bridge/window";
 import { Color, ColorPickerContract } from "@shared/contracts/color-picker-api";
 
 class ColorPickerWindow extends ManagedWindow {
@@ -26,7 +26,7 @@ class ColorPickerWindow extends ManagedWindow {
       },
     });
     let finished = false;
-    registerIpcHandlers<ColorPickerContract>(wnd.webContents, "picker", {
+    mountIpcHandlers<ColorPickerContract>(wnd.webContents, "picker", {
       initialValue: async () => initial ?? "#ffffff",
       save: async (event, value) => {
         if (finished) return;

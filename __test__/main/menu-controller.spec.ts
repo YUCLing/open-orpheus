@@ -1,5 +1,51 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
+vi.mock("@main/bridge/window", () => {
+  type Handler = (ctx: unknown, ...args: unknown[]) => unknown;
+  const mount = (
+    contents: Record<string, unknown>,
+    prefix: string,
+    impl: Record<string, unknown>
+  ) => {
+    const handlers = new Map<string, Handler>();
+    const walk = (value: Record<string, unknown>, path: string[]): void => {
+      for (const [key, child] of Object.entries(value)) {
+        if (path.length === 1 && key === "events") continue;
+        if (typeof child === "function") {
+          handlers.set([...path, key].join("."), child as Handler);
+        } else if (child !== null && typeof child === "object" && !Array.isArray(child)) {
+          walk(child as Record<string, unknown>, [...path, key]);
+        }
+      }
+    };
+    walk(impl, [prefix]);
+    const existing = (contents.__handlers ?? new Map<string, Handler>()) as Map<string, Handler>;
+    for (const [channel, handler] of handlers) existing.set(channel, handler);
+    contents.__handlers = existing;
+
+    const build = (path: string[]): unknown =>
+      new Proxy(
+        (...args: unknown[]) => {
+          (contents.send as (...a: unknown[]) => void)([prefix, ...path].join("."), ...args);
+        },
+        {
+          get(_target, property) {
+            if (typeof property === "symbol") return undefined;
+            return build([...path, property]);
+          },
+        }
+      );
+
+    return { emit: build([]), dispose: () => {} };
+  };
+
+  return {
+    windowHub: (contents: Record<string, unknown>) => ({
+      mount: (prefix: string, impl: Record<string, unknown>) => mount(contents, prefix, impl),
+    }),
+  };
+});
+
 const mocks = vi.hoisted(() => {
   class BaseWindow {
     static instances: BaseWindow[] = [];
@@ -38,6 +84,7 @@ const mocks = vi.hoisted(() => {
     handlers = new Map<string, (...args: unknown[]) => unknown>();
     sent: Array<{ channel: string; payload: unknown }> = [];
     webContents = {
+      __handlers: undefined as Map<string, (...args: unknown[]) => unknown> | undefined,
       ipc: {
         handle: (channel: string, handler: (...args: unknown[]) => unknown) => {
           this.handlers.set(channel, handler);
@@ -218,27 +265,46 @@ function item(menuId: string, children: AppMenuItem[] | null = null): AppMenuIte
 }
 
 async function waitForView() {
-  await vi.waitFor(() => expect(mocks.WebContentsView.instances.length).toBeGreaterThan(0));
-  return mocks.WebContentsView.instances[0]!;
+  await vi.waitFor(() =>
+    expect(
+      mocks.WebContentsView.instances.some(
+        (view) => view.webContents.__handlers?.has("menu.surface.ready") ?? false
+      )
+    ).toBe(true)
+  );
+  return mocks.WebContentsView.instances.find(
+    (view) => view.webContents.__handlers?.has("menu.surface.ready") ?? false
+  )!;
 }
 
 async function driveSurface(view: InstanceType<typeof mocks.WebContentsView>) {
-  await vi.waitFor(() => expect(view.handlers.has("menu.surface.ready")).toBe(true));
-  await view.handlers.get("menu.surface.ready")!({});
+  await vi.waitFor(() =>
+    expect(view.webContents.__handlers?.has("menu.surface.ready") ?? false).toBe(true)
+  );
+  await view.webContents.__handlers!.get("menu.surface.ready")!({});
   await vi.waitFor(() =>
     expect(view.sent.some((entry) => entry.channel === "menu.surface.prepare")).toBe(true)
   );
   const prepare = view.sent.find((entry) => entry.channel === "menu.surface.prepare")!.payload as {
     requestId: number;
   };
-  await view.handlers.get("menu.surface.reportSize")!(
+  await view.webContents.__handlers!.get("menu.surface.reportSize")!(
     {},
-    { requestId: prepare.requestId, width: 232, height: 281 }
+    {
+      requestId: prepare.requestId,
+      width: 232,
+      height: 281,
+    }
   );
   await vi.waitFor(() =>
     expect(view.sent.some((entry) => entry.channel === "menu.surface.show")).toBe(true)
   );
-  await view.handlers.get("menu.surface.visible")!({}, { requestId: prepare.requestId });
+  await view.webContents.__handlers!.get("menu.surface.visible")!(
+    {},
+    {
+      requestId: prepare.requestId,
+    }
+  );
 }
 
 describe("new menu controller", () => {
@@ -295,7 +361,7 @@ describe("new menu controller", () => {
     const menu = new AppMenu([item("play")]);
     const showing = menu.show(mocks.parentWindow as never);
     const view = await waitForView();
-    await view.handlers.get("menu.surface.ready")!({});
+    await view.webContents.__handlers!.get("menu.surface.ready")!({});
     await vi.waitFor(() =>
       expect(view.sent.some((entry) => entry.channel === "menu.surface.prepare")).toBe(true)
     );
@@ -306,7 +372,12 @@ describe("new menu controller", () => {
     );
     const prepare = view.sent.find((entry) => entry.channel === "menu.surface.prepare")!
       .payload as { requestId: number };
-    await view.handlers.get("menu.surface.visible")!({}, { requestId: prepare.requestId });
+    await view.webContents.__handlers!.get("menu.surface.visible")!(
+      {},
+      {
+        requestId: prepare.requestId,
+      }
+    );
     await showing;
     menu.close();
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -342,7 +413,7 @@ describe("new menu controller", () => {
 
     const rootPrepare = rootView.sent.find((message) => message.channel === "menu.surface.prepare")!
       .payload as { id: string };
-    const opening = rootView.handlers.get("menu.surface.openChild")!(
+    const opening = rootView.webContents.__handlers!.get("menu.surface.openChild")!(
       {},
       {
         parentId: rootPrepare.id,
@@ -360,7 +431,9 @@ describe("new menu controller", () => {
     );
     for (const view of mocks.WebContentsView.instances) {
       if (view === rootView) continue;
-      await view.handlers.get("menu.surface.ready")?.({});
+      if (view.webContents.__handlers?.has("menu.surface.ready") ?? false) {
+        await view.webContents.__handlers!.get("menu.surface.ready")!({});
+      }
     }
     const childView = await vi.waitFor(() => {
       const view = mocks.WebContentsView.instances.find(
@@ -450,8 +523,10 @@ describe("new menu controller", () => {
     await vi.waitFor(() => expect(mocks.WebContentsView.instances.length).toBeGreaterThan(1));
     for (const entry of mocks.WebContentsView.instances) {
       if (entry === mocks.WebContentsView.instances[0]) continue;
-      await vi.waitFor(() => expect(entry.handlers.has("menu.surface.ready")).toBe(true));
-      await entry.handlers.get("menu.surface.ready")!({});
+      await vi.waitFor(() =>
+        expect(entry.webContents.__handlers?.has("menu.surface.ready") ?? false).toBe(true)
+      );
+      await entry.webContents.__handlers!.get("menu.surface.ready")!({});
     }
     const overlayView = await vi.waitFor(() => {
       const candidate = mocks.WebContentsView.instances.find(

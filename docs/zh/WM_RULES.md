@@ -8,13 +8,13 @@
 
 KDE 的窗口规则设置可在 `系统设置 > 应用和窗口 > 窗口管理 > 窗口规则` 中找到。
 
-![KDE 窗口规则](./resources/kde_rules.png)
+![KDE 窗口规则](../resources/kde_rules.png)
 
 以下是 KDE 环境下建议的窗口规则配置：
 
 ### 菜单
 
-![KDE 菜单窗口规则](./resources/kde_menu.png)
+![KDE 菜单窗口规则](../resources/kde_menu.png)
 
 <details>
 <summary>文本描述</summary>
@@ -38,7 +38,7 @@ KDE 的窗口规则设置可在 `系统设置 > 应用和窗口 > 窗口管理 >
 
 ### 迷你播放器
 
-![KDE 迷你播放器窗口规则](./resources/kde_mini_player.png)
+![KDE 迷你播放器窗口规则](../resources/kde_mini_player.png)
 
 <details>
 <summary>文本描述</summary>
@@ -55,7 +55,7 @@ KDE 的窗口规则设置可在 `系统设置 > 应用和窗口 > 窗口管理 >
 
 ### 桌面歌词
 
-![KDE 桌面歌词窗口规则](./resources/kde_lyrics.png)
+![KDE 桌面歌词窗口规则](../resources/kde_lyrics.png)
 
 <details>
 <summary>文本描述</summary>

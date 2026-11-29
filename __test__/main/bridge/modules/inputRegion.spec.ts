@@ -1,3 +1,8 @@
+vi.mock("@main/bridge/window", async () => {
+  const { fakeMount } = await import("../../../helpers/fakeWindow");
+  return { mountIpcHandlers: fakeMount };
+});
+
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { BrowserWindow } from "electron";
@@ -16,6 +21,7 @@ vi.mock("@main/window", () => ({
 }));
 
 import { registerInputRegionHandlers } from "@main/bridge/modules/inputRegion";
+import { invokeMounted } from "../../../helpers/fakeWindow";
 
 const regions = [{ x: 0, y: 0, width: 10, height: 10 }];
 
@@ -37,9 +43,7 @@ function createFakeWindow({ destroyed = false } = {}) {
     setIgnoreMouseEvents,
     /** Invoke a handler registered through `ipc.handle` by channel name. */
     invoke(channel: string, ...args: unknown[]) {
-      const call = handle.mock.calls.find(([name]) => name === channel);
-      if (!call) throw new Error(`No handler registered for ${channel}`);
-      return (call[1] as (...a: unknown[]) => unknown)({}, ...args);
+      return invokeMounted(wnd.webContents, channel, ...args);
     },
     /** Fire a window event listener installed by the handler. */
     fire(event: string) {

@@ -2,7 +2,7 @@
 
 本文介绍插件清单、三个插件 realm、生成的类型包、生命周期、配置界面、打包与调试。
 
-[English Version](./PLUGIN_DEVELOPMENT_en.md)
+[English Version](../en/PLUGIN_DEVELOPMENT.md)
 
 > **实验性功能。** 插件系统仍在积极开发中，随时可能发生破坏性变更，包括清单字段、
 > realm 行为、生成的 registry 接口与生命周期语义。请尽量针对特定的 Open Orpheus
@@ -52,7 +52,7 @@
 
 模板仓库根目录**就是**插件包：`metadata.json`、`src/`、`tsdown.config.ts` 与
 `dist/` 都位于顶层。本仓库中同一份包以子模块的形式位于
-[`packages/plugin-builtin-example-plugin`](../packages/plugin-builtin-example-plugin)。
+[`packages/plugin-builtin-example-plugin`](../../packages/plugin-builtin-example-plugin)。
 
 ### 手动创建
 
@@ -309,9 +309,13 @@ export const mount: ConfigurationModule["mount"] = (root, context) => {
   `mount()` 中，并在返回的清理函数中清理。
 - `mount()` 可以是异步的，返回的清理函数也可以返回 Promise。宿主会等待清理完成，并
   把失败显示为配置诊断信息。
-- 面板以浏览器 ESM 运行，无法直接访问 Node 或 Electron。需要暴露宿主数据时，使用
-  plugin-manager preload realm 与 `contextBridge`；插件同时声明该 realm 时，宿主会先
-  激活它再挂载面板。
+- 面板以浏览器 ESM 运行，无法直接访问 Node 或 Electron。需要暴露宿主数据时，在
+  plugin-manager preload realm 中通过 `runtime.mainWorld.mount(...)` 发布；插件同时
+  声明该 realm 时，宿主会先激活它再挂载面板；面板打包
+  `@open-orpheus/plugin-api/client` 并调用 `connect<Api>(route)` 访问该 API。
+  若需要普通渲染进程全局而不是桥接路由，使用
+  `runtime.mainWorld.expose("myPlugin", api)`：它定义 `window.myPlugin`，在插件
+  epoch 结束时移除，重新启用时覆盖而不是重新绑定 `contextBridge` 键。
 - 仅在真正出错时抛错；失败按插件单独报告，不会影响插件的其他 realm。
 - 插件可以只声明 `configuration`、只声明 `plugin-manager` realm，或两者都声明。
 

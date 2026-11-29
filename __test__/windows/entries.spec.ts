@@ -1,29 +1,40 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-// `exposeApi` reaches for `contextBridge`/`ipcRenderer`, so the bridge is faked.
 const hoisted = vi.hoisted(() => ({
   exposeInMainWorld: vi.fn(),
-  bridgeExposeInMainWorld: vi.fn(),
-  executeInMainWorld: vi.fn(({ func }: { func: () => void }) => func()),
   installPreloadPlugins: vi.fn(),
   pluginManagerRegistry: { load: {}, realm: "plugin-manager" },
 }));
 
 vi.mock("electron", () => ({
   contextBridge: {
-    executeInMainWorld: hoisted.executeInMainWorld,
-    exposeInMainWorld: hoisted.bridgeExposeInMainWorld,
+    exposeInMainWorld: hoisted.exposeInMainWorld,
   },
 }));
 
-vi.mock("../../src/preload/bridge", () => ({
-  exposeApi: (prefix: string, values: Record<string, unknown> = {}) =>
-    hoisted.exposeInMainWorld(prefix, values),
+vi.mock("@preload/transports/ipc-renderer-bridge", () => ({
+  IpcRendererBridge: class {
+    info = { id: "ipc-renderer", meta: {} };
+    send() {}
+    onFrame() {
+      return () => {};
+    }
+    close() {}
+  },
 }));
 
-vi.mock("@preload/bridge", () => ({
-  exposeApi: (prefix: string, values: Record<string, unknown> = {}) =>
-    hoisted.exposeInMainWorld(prefix, values),
+vi.mock("@preload/transports/main-world-bridge", () => ({
+  MainWorldBridge: class {
+    info = { id: "main-world", meta: {} };
+    constructor() {
+      hoisted.exposeInMainWorld("__ooBridge", {});
+    }
+    send() {}
+    onFrame() {
+      return () => {};
+    }
+    close() {}
+  },
 }));
 
 vi.mock("@preload/plugin", () => ({
@@ -39,23 +50,15 @@ vi.mock("virtual:open-orpheus/registry/plugin-manager", () => ({
   realm: hoisted.pluginManagerRegistry.realm,
 }));
 
-/** The prefixes exposed by the given module, in registration order. */
-function exposed() {
-  return Object.fromEntries(hoisted.exposeInMainWorld.mock.calls);
-}
-
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
 });
 
 describe("window preload entry points", () => {
-  it("exposes the API surface each window expects", async () => {
-    vi.stubEnv("FLATPAK_ID", undefined);
-    vi.stubGlobal("window", {});
-    // Importing these modules is what registers the API surface. They are
-    // imported here rather than at file scope because Vitest clears mock call
-    // history before every test, which would wipe registrations made on import.
+  it("exposes the surface and the window environment for each window", async () => {
+    vi.stubGlobal("window", { addEventListener: vi.fn() });
+
     await import("../../src/windows/desktop-lyrics");
     await import("../../src/windows/desktop-lyrics-preview");
     await import("../../src/windows/manage");
@@ -63,28 +66,14 @@ describe("window preload entry points", () => {
     await import("../../src/windows/mini-player");
     await import("../../src/windows/plugin-manager");
 
-    expect(exposed()).toEqual({
-      desktopLyrics: { platform: process.platform },
-      inputRegion: { platform: process.platform },
-      lyrics: {},
-      settings: {},
-      desktopLyricsPreview: {},
-      manage: {
-        platform: process.platform,
-        versions: process.versions,
-      },
-      menu: {},
-      miniPlayer: {},
-      plugin: {
-        platform: process.platform,
-        versions: process.versions,
-      },
-    });
+    expect(hoisted.exposeInMainWorld).toHaveBeenCalledWith("__ooBridge", expect.anything());
+    expect(hoisted.exposeInMainWorld).toHaveBeenCalledWith("platform", process.platform);
+    expect(hoisted.exposeInMainWorld).toHaveBeenCalledWith("versions", process.versions);
   });
 
-  it("installs plugins in the plugin-manager preload with its own registry", async () => {
+  it("installs plugins in the plugin-manager preload with its own hub", async () => {
     vi.resetModules();
-    vi.stubGlobal("window", {});
+    vi.stubGlobal("window", { addEventListener: vi.fn() });
     hoisted.installPreloadPlugins.mockClear();
 
     await import("../../src/windows/plugin-manager");
@@ -93,6 +82,7 @@ describe("window preload entry points", () => {
       hoisted.pluginManagerRegistry.load,
       hoisted.pluginManagerRegistry.realm,
       expect.objectContaining({
+        hub: expect.anything(),
         onControl: expect.any(Function),
         beforeDeactivate: expect.any(Function),
       })
@@ -101,13 +91,13 @@ describe("window preload entry points", () => {
 
   it("exposes the plugin-manager host bridge", async () => {
     vi.resetModules();
-    vi.stubGlobal("window", {});
-    hoisted.bridgeExposeInMainWorld.mockClear();
+    vi.stubGlobal("window", { addEventListener: vi.fn() });
+    hoisted.exposeInMainWorld.mockClear();
     hoisted.installPreloadPlugins.mockClear();
 
     await import("../../src/windows/plugin-manager");
 
-    const [name, bridge] = hoisted.bridgeExposeInMainWorld.mock.calls.at(-1)! as [
+    const [name, bridge] = hoisted.exposeInMainWorld.mock.calls.at(-1)! as [
       string,
       import("@shared/contracts/plugin-configuration").PluginManagerHostBridge,
     ];
@@ -130,17 +120,5 @@ describe("window preload entry points", () => {
     bridge.setConfigurationHost({ dispose });
     await options.beforeDeactivate("p", { enabled: false, revision: 4 });
     expect(dispose).toHaveBeenCalledWith("p", 4);
-  });
-
-  it("exposes the same manage API in Flatpak", async () => {
-    vi.resetModules();
-    vi.stubEnv("FLATPAK_ID", "io.github.yucling.open-orpheus");
-
-    await import("../../src/windows/manage");
-
-    expect(exposed().manage).toEqual({
-      platform: process.platform,
-      versions: process.versions,
-    });
   });
 });
