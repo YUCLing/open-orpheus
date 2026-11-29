@@ -348,16 +348,18 @@ export const activate: PluginModule["activate"] = (runtime: PluginRuntime) => {
   `events` 分组。需要推送的数据请用方法或轮询调用。
 - **路由在窗口内是全局的。** 两个插件挂载同一路由会以 `MountConflict` 激活失败；
   若可能冲突，请给路由加命名空间。
-- 插件的配置模块通过 `ConfigurationContext.bridge` 获得类型化客户端，不直接接触
-  `window.__ooBridge`：
+- 插件的配置脚本直接打包客户端并连接：
 
 ```ts
-const api = context.bridge.connect<ExamplePluginApi>("examplePlugin");
+import { connect } from "@open-orpheus/plugin-api/client";
+
+const api = connect<ExamplePluginApi>("examplePlugin");
 const state = await api.getPlaybackState();
 ```
 
-`PluginBridge.connect<T>(route)` 返回 `BridgeEndpoint<T>`，把已发布接口中的同步
-方法映射为 Promise。
+`connect<T>(route)` 读取窗口的 `__ooBridge` surface，把已发布接口中的同步方法映射
+为 Promise。运行时入口必须被打包：`assets://` 脚本无法解析裸模块名，不要将
+`@open-orpheus/plugin-api/client` 外置。
 
 示例插件（`packages/plugin-builtin-example-plugin`）是参考实现。
 

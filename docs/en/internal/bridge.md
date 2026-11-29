@@ -373,16 +373,19 @@ export const activate: PluginModule["activate"] = (runtime: PluginRuntime) => {
 - **Routes are global to the window.** Two plugins mounting the same route fail
   activation with `MountConflict`; namespace your route if collisions are
   possible.
-- The plugin's configuration module receives a typed client through
-  `ConfigurationContext.bridge`; it never touches `window.__ooBridge`:
+- The plugin's configuration script bundles the client and connects directly:
 
 ```ts
-const api = context.bridge.connect<ExamplePluginApi>("examplePlugin");
+import { connect } from "@open-orpheus/plugin-api/client";
+
+const api = connect<ExamplePluginApi>("examplePlugin");
 const state = await api.getPlaybackState();
 ```
 
-`PluginBridge.connect<T>(route)` returns `BridgeEndpoint<T>`, which maps the
-published synchronous methods to promises.
+`connect<T>(route)` reads the window's `__ooBridge` surface and maps published
+synchronous methods to promises. Bundle the runtime entry: `assets://` scripts
+cannot resolve bare specifiers, so do not externalize
+`@open-orpheus/plugin-api/client`.
 
 The example plugin (`packages/plugin-builtin-example-plugin`) is the reference
 implementation.

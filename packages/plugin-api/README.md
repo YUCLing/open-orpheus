@@ -1,7 +1,8 @@
 # @open-orpheus/plugin-api
 
-Type-only API for [Open Orpheus](https://github.com/YUCLing/open-orpheus) plugins.
-The package is generated from the host and contains no runtime code.
+Type and runtime API for [Open Orpheus](https://github.com/YUCLing/open-orpheus)
+plugins. The declarations are generated from the host; the `./client` entry is a
+small runtime client that plugin scripts bundle to call an API they published.
 
 ## Install
 
@@ -21,6 +22,20 @@ export const activate: PluginModule["activate"] = async (runtime: PluginRuntime)
   logger.info("plugin activated");
 };
 ```
+
+Client runtime for plugin scripts:
+
+```ts
+import { connect } from "@open-orpheus/plugin-api/client";
+
+const api = connect<MyApi>("myPlugin");
+await api.refresh();
+```
+
+Keep `@open-orpheus/plugin-api` in `devDependencies` and bundle this import into
+the plugin's assets; `assets://` scripts cannot resolve bare specifiers, and the
+client has no runtime install step. The surface exists once the plugin's preload
+realm has mounted an API.
 
 Use `LoadedModule` when a host module's type is needed without loading it:
 

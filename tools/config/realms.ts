@@ -22,7 +22,7 @@ export const TYPE_ONLY_SDKS = {
     host: "dist/configuration/host",
     index: "dist/configuration/index.d.ts",
     indexExports: [
-      'export type { BridgeEndpoint, ConfigurationContext, ConfigurationModule, ConfigurationUnmount, PluginBridge } from "./host/src/shared/plugin/configuration/index";',
+      'export type { ConfigurationContext, ConfigurationModule, ConfigurationUnmount } from "./host/src/shared/plugin/configuration/index";',
     ],
     packageSubpath: "./configuration",
   },

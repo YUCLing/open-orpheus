@@ -30,7 +30,8 @@ import type { TypeOnlySdkConfig } from "../../../tools/registry/realms.types.ts"
 /**
  * Generate the self-contained `@open-orpheus/plugin-api` type package.
  *
- * This pipeline only produces declarations. Each realm's runtime registry is a
+ * This pipeline produces the realm declarations plus the small runtime client
+ * plugin scripts bundle (`runtime/index.ts`). Each realm's runtime registry is a
  * separate build-time concern (`tools/forge/plugins/RegistryPlugin.ts`, served as
  * `virtual:open-orpheus/registry[/<realm>]`); the two share only the reader in
  * `tools/registry/scan.ts`.
@@ -80,6 +81,8 @@ export function generateApi(): number {
 
   addDeclarationExtensions(DIST);
 
+  generateClient();
+
   downgradeEnums();
 
   assertKeyvVersion();
@@ -99,6 +102,35 @@ export function generateApi(): number {
  * wildcard, and removing a declaration while other declarations still import
  * it leaves the emitted tree inconsistent.
  */
+function generateClient(): void {
+  const outDir = path.join(DIST, "client");
+  const options: ts.CompilerOptions = {
+    ...readCompilerOptions(ROOT),
+    declaration: true,
+    emitDeclarationOnly: false,
+    noEmit: false,
+    outDir,
+    rootDir: path.join(PACKAGE_ROOT, "runtime"),
+    module: ts.ModuleKind.ESNext,
+    target: ts.ScriptTarget.ES2022,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+    allowImportingTsExtensions: false,
+    types: [],
+  };
+
+  const program = ts.createProgram([path.join(PACKAGE_ROOT, "runtime/index.ts")], options);
+  const blocking = ts
+    .getPreEmitDiagnostics(program)
+    .filter((diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error);
+  if (blocking.length > 0) throw new Error(formatDiagnostics(blocking));
+
+  const emitResult = program.emit();
+  const emitErrors = emitResult.diagnostics.filter(
+    (diagnostic) => diagnostic.category === ts.DiagnosticCategory.Error
+  );
+  if (emitErrors.length > 0) throw new Error(formatDiagnostics(emitErrors));
+}
+
 function generateRealm(realm: RealmBuild): number {
   const entries = collectRegistryEntries({ root: ROOT, realm: realm.id });
 
@@ -1234,5 +1266,5 @@ const invokedDirectly =
 
 if (invokedDirectly) {
   const declarations = generateApi();
-  console.log(`Built @open-orpheus/plugin-api: ${declarations} declaration files (types only)`);
+  console.log(`Built @open-orpheus/plugin-api: ${declarations} declaration files + client runtime`);
 }

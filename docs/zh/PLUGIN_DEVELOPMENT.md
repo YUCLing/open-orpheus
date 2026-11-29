@@ -311,9 +311,8 @@ export const mount: ConfigurationModule["mount"] = (root, context) => {
   把失败显示为配置诊断信息。
 - 面板以浏览器 ESM 运行，无法直接访问 Node 或 Electron。需要暴露宿主数据时，在
   plugin-manager preload realm 中通过 `runtime.mainWorld.mount(...)` 发布；插件同时
-  声明该 realm 时，宿主会先激活它再挂载面板；面板通过
-  `context.bridge.connect<Api>(route)` 取得类型化客户端，无需直接访问
-  `window.__ooBridge`。
+  声明该 realm 时，宿主会先激活它再挂载面板；面板打包
+  `@open-orpheus/plugin-api/client` 并调用 `connect<Api>(route)` 访问该 API。
 - 仅在真正出错时抛错；失败按插件单独报告，不会影响插件的其他 realm。
 - 插件可以只声明 `configuration`、只声明 `plugin-manager` realm，或两者都声明。
 

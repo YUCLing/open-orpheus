@@ -715,14 +715,13 @@ importers:
         version: 0.23.7(typescript@6.0.3)
 
   packages/plugin-builtin-example-plugin:
-    dependencies:
-      '@open-orpheus/plugin-api':
-        specifier: workspace:*
-        version: link:../plugin-api
     devDependencies:
       '@electron/asar':
         specifier: ^4.3.2
         version: 4.3.2
+      '@open-orpheus/plugin-api':
+        specifier: workspace:*
+        version: link:../plugin-api
       tsdown:
         specifier: ^0.23.7
         version: 0.23.7(typescript@6.0.3)

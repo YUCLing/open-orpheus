@@ -195,8 +195,9 @@ export const activate: PluginModule["activate"] = (runtime: PluginRuntime) => {
 
 The mount belongs to the current activation epoch: disabling the plugin disposes
 it and enabling it again mounts the new handlers, so no `window` property is
-ever rebound. The panel receives a typed client through
-`context.bridge.connect<Api>("examplePlugin")`.
+ever rebound. The panel bundles `@open-orpheus/plugin-api/client` and calls
+`connect<Api>("examplePlugin")`; the host activates that realm before mounting
+the panel, so the API is available.
 
 ## Host registry
 
