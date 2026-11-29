@@ -138,9 +138,19 @@ interface PortRecord<Meta = unknown> {
   readonly bridge: Bridge<Meta>;
   readonly origin: Origin<Meta>;
   readonly pending: Map<number, PendingCall>;
-  readonly subscriptions: Map<number, Subscription>;
+  /** Subscriptions this hub created on the peer; events resolve through these. */
+  readonly outboundSubscriptions: Map<number, Subscription>;
+  /** Subscriptions peers created here; emitted events are delivered through these. */
+  readonly inboundSubscriptions: Map<number, Subscription>;
   readonly inflight: Map<number, AbortController>;
   nextId: number;
+  /** Preload document identity carried by IPC frames. */
+  session?: string;
+  /** Sessions already observed; late frames from an old document are dropped. */
+  readonly seenSessions: Set<string>;
+  /** Incremented when the document changes; stale async responses are dropped. */
+  generation: number;
+  closed: boolean;
   off: () => void;
 }
 
@@ -186,6 +196,71 @@ function collectHandlers(value: unknown, path: string[], out: Map<string, Handle
     if (path.length === 0 && key === "events") continue;
     collectHandlers(child, [...path, key], out);
   }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function isStringArray(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
+}
+
+function isSerializedError(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.name === "string" &&
+    typeof value.message === "string" &&
+    (value.code === undefined || typeof value.code === "string")
+  );
+}
+
+function isFrameEnvelope(
+  value: unknown
+): value is Record<string, unknown> & { t: string; id: number } {
+  return (
+    isRecord(value) &&
+    typeof value.t === "string" &&
+    typeof value.id === "number" &&
+    Number.isSafeInteger(value.id)
+  );
+}
+
+function validateFrame(value: unknown): Frame | null {
+  if (!isFrameEnvelope(value)) return null;
+  if (value.session !== undefined && typeof value.session !== "string") return null;
+
+  switch (value.t) {
+    case "req":
+      return typeof value.route === "string" &&
+        Array.isArray(value.args) &&
+        isStringArray(value.chain)
+        ? (value as unknown as Frame)
+        : null;
+    case "sub":
+      return typeof value.route === "string" && isStringArray(value.chain)
+        ? (value as unknown as Frame)
+        : null;
+    case "res":
+      return typeof value.ok === "boolean" && (value.ok || isSerializedError(value.error))
+        ? (value as unknown as Frame)
+        : null;
+    case "sres":
+      return typeof value.ok === "boolean" && (value.ok || isSerializedError(value.error))
+        ? (value as unknown as Frame)
+        : null;
+    case "evt":
+      return Array.isArray(value.payload) ? (value as unknown as Frame) : null;
+    case "unsub":
+    case "cancel":
+      return value as unknown as Frame;
+    default:
+      return null;
+  }
+}
+
+function toErrorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 export class HubImpl<Meta = unknown> {
@@ -261,9 +336,13 @@ export class HubImpl<Meta = unknown> {
         meta: bridge.info.meta,
       },
       pending: new Map(),
-      subscriptions: new Map(),
+      outboundSubscriptions: new Map(),
+      inboundSubscriptions: new Map(),
       inflight: new Map(),
       nextId: 0,
+      seenSessions: new Set(),
+      generation: 0,
+      closed: false,
       off: () => {},
     };
 
@@ -273,7 +352,7 @@ export class HubImpl<Meta = unknown> {
     const port: Port<Meta> = {
       id: record.id,
       origin: record.origin,
-      send: (frame) => bridge.send(frame),
+      send: (frame) => this.send(record, frame),
       dispose: () => this.detach(record),
     };
     this.portRecords.set(port, record);
@@ -356,12 +435,30 @@ export class HubImpl<Meta = unknown> {
 
   // #region dispatch
 
-  private dispatch(record: PortRecord<Meta>, frame: Frame): void {
+  private dispatch(record: PortRecord<Meta>, incoming: Frame): void {
     if (this.closed) return;
+
+    const frame = validateFrame(incoming);
+    if (!frame) {
+      if (isFrameEnvelope(incoming)) {
+        if (incoming.t === "req") {
+          this.fail(record, incoming.id, "InvalidFrame", "Malformed bridge request");
+        } else if (incoming.t === "sub") {
+          this.failSub(record, incoming.id, "InvalidFrame", "Malformed bridge subscription");
+        }
+      }
+      LOGGER.warn({ bridge: record.id }, "Bridge dropped a malformed frame");
+      return;
+    }
+
+    if (!this.acceptSession(record, frame)) return;
+
     try {
       switch (frame.t) {
         case "req":
-          void this.handleRequest(record, frame);
+          void this.handleRequest(record, frame).catch((error: unknown) => {
+            this.reportDispatchFailure(record, frame, error);
+          });
           return;
         case "sub":
           this.handleSubscribe(record, frame);
@@ -383,8 +480,56 @@ export class HubImpl<Meta = unknown> {
           return;
       }
     } catch (error) {
-      LOGGER.error({ err: serializeError(error), frame: frame.t }, "Bridge frame dispatch failed");
+      this.reportDispatchFailure(record, frame, error);
     }
+  }
+
+  private reportDispatchFailure(record: PortRecord<Meta>, frame: Frame, error: unknown): void {
+    LOGGER.error({ err: serializeError(error), frame: frame.t }, "Bridge frame dispatch failed");
+    if (record.closed) return;
+    if (frame.t === "req") {
+      this.fail(record, frame.id, "InternalError", toErrorMessage(error));
+    } else if (frame.t === "sub") {
+      this.failSub(record, frame.id, "InternalError", toErrorMessage(error));
+    }
+  }
+
+  private acceptSession(record: PortRecord<Meta>, frame: Frame): boolean {
+    const session = frame.session;
+    if (session === undefined) return true;
+    if (record.session === session) return true;
+    if (record.session === undefined) {
+      record.session = session;
+      record.seenSessions.add(session);
+      return true;
+    }
+    if (record.seenSessions.has(session)) return false;
+    record.seenSessions.add(session);
+    this.resetPortSession(record, session);
+    return true;
+  }
+
+  private resetPortSession(record: PortRecord<Meta>, session: string): void {
+    for (const controller of record.inflight.values()) controller.abort();
+    record.inflight.clear();
+
+    for (const pending of record.pending.values()) {
+      if (pending.timer) clearTimeout(pending.timer);
+      pending.reject(new BridgeError("BridgeClosed", "The renderer document changed"));
+    }
+    record.pending.clear();
+
+    record.inboundSubscriptions.clear();
+    record.outboundSubscriptions.clear();
+
+    for (let index = this.links.length - 1; index >= 0; index -= 1) {
+      const link = this.links[index];
+      if (link.client === record || link.server === record) this.removeLink(link);
+    }
+
+    record.nextId = 0;
+    record.generation += 1;
+    record.session = session;
   }
 
   private async handleRequest(record: PortRecord<Meta>, frame: RequestFrame): Promise<void> {
@@ -412,6 +557,7 @@ export class HubImpl<Meta = unknown> {
         return;
       }
 
+      const generation = record.generation;
       const controller = new AbortController();
       record.inflight.set(frame.id, controller);
       try {
@@ -419,11 +565,15 @@ export class HubImpl<Meta = unknown> {
           { route: frame.route, origin, signal: controller.signal, peer: record.id },
           ...frame.args
         );
-        record.bridge.send({ t: "res", id: frame.id, ok: true, value });
+        if (record.generation === generation) {
+          this.send(record, { t: "res", id: frame.id, ok: true, value });
+        }
       } catch (error) {
-        record.bridge.send({ t: "res", id: frame.id, ok: false, error: serializeError(error) });
+        if (record.generation === generation) {
+          this.send(record, { t: "res", id: frame.id, ok: false, error: serializeError(error) });
+        }
       } finally {
-        record.inflight.delete(frame.id);
+        if (record.inflight.get(frame.id) === controller) record.inflight.delete(frame.id);
       }
       return;
     }
@@ -462,8 +612,8 @@ export class HubImpl<Meta = unknown> {
         );
         return;
       }
-      record.subscriptions.set(frame.id, { route: frame.route, callback: () => {} });
-      record.bridge.send({ t: "sres", id: frame.id, ok: true });
+      record.inboundSubscriptions.set(frame.id, { route: frame.route, callback: () => {} });
+      this.send(record, { t: "sres", id: frame.id, ok: true });
       return;
     }
 
@@ -496,15 +646,15 @@ export class HubImpl<Meta = unknown> {
       // A successful subscription ack keeps the link entry alive for the
       // events that follow; a response, or a failed subscription, ends it.
       if (frame.t === "res" || !frame.ok) this.forget(link, frame.id);
-      link.client.bridge.send({ ...frame, id: clientId });
+      this.send(link.client, { ...frame, id: clientId });
       return;
     }
 
     const pending = record.pending.get(frame.id);
     if (frame.t === "sres") {
       if (frame.ok) return; // ack for a subscription created through this port
-      const subscription = record.subscriptions.get(frame.id);
-      record.subscriptions.delete(frame.id);
+      const subscription = record.outboundSubscriptions.get(frame.id);
+      record.outboundSubscriptions.delete(frame.id);
       const error = BridgeError.from(frame.error);
       if (subscription?.onError) subscription.onError(error);
       else LOGGER.warn({ bridge: record.id, err: error }, "Bridge subscription failed");
@@ -528,11 +678,11 @@ export class HubImpl<Meta = unknown> {
     );
     if (link) {
       const clientId = link.toClient.get(frame.id) as number;
-      link.client.bridge.send({ ...frame, id: clientId });
+      this.send(link.client, { ...frame, id: clientId });
       return;
     }
 
-    const subscription = record.subscriptions.get(frame.id);
+    const subscription = record.outboundSubscriptions.get(frame.id);
     if (!subscription) return;
     try {
       subscription.callback(...frame.payload);
@@ -551,10 +701,10 @@ export class HubImpl<Meta = unknown> {
     if (link) {
       const serverId = link.toServer.get(frame.id) as number;
       this.forget(link, serverId);
-      link.server.bridge.send({ t: "unsub", id: serverId });
+      this.send(link.server, { t: "unsub", id: serverId });
       return;
     }
-    record.subscriptions.delete(frame.id);
+    record.inboundSubscriptions.delete(frame.id);
   }
 
   private handleCancel(record: PortRecord<Meta>, frame: Extract<Frame, { t: "cancel" }>): void {
@@ -564,7 +714,7 @@ export class HubImpl<Meta = unknown> {
     if (link) {
       const serverId = link.toServer.get(frame.id) as number;
       this.forget(link, serverId);
-      link.server.bridge.send({ t: "cancel", id: serverId });
+      this.send(link.server, { t: "cancel", id: serverId });
       return;
     }
 
@@ -607,7 +757,7 @@ export class HubImpl<Meta = unknown> {
       entry.timer = setTimeout(() => this.expire(link, serverId), link.timeoutMs);
     }
 
-    link.server.bridge.send({
+    this.send(link.server, {
       ...frame,
       id: serverId,
       route: match.to,
@@ -620,7 +770,7 @@ export class HubImpl<Meta = unknown> {
     if (!entry) return;
     this.forget(link, serverId);
 
-    link.server.bridge.send({ t: "cancel", id: serverId });
+    this.send(link.server, { t: "cancel", id: serverId });
 
     const error: SerializedError = new BridgeError(
       "Timeout",
@@ -628,9 +778,9 @@ export class HubImpl<Meta = unknown> {
     ).toSerialized();
 
     if (entry.kind === "req") {
-      link.client.bridge.send({ t: "res", id: entry.clientId, ok: false, error });
+      this.send(link.client, { t: "res", id: entry.clientId, ok: false, error });
     } else {
-      link.client.bridge.send({ t: "sres", id: entry.clientId, ok: false, error });
+      this.send(link.client, { t: "sres", id: entry.clientId, ok: false, error });
     }
   }
 
@@ -651,14 +801,22 @@ export class HubImpl<Meta = unknown> {
 
     for (const entry of link.entries.values()) {
       if (entry.timer) clearTimeout(entry.timer);
+
+      // Tell the server to stop the work it is doing for this link.
+      if (entry.kind === "req") {
+        this.send(link.server, { t: "cancel", id: entry.serverId });
+      } else {
+        this.send(link.server, { t: "unsub", id: entry.serverId });
+      }
+
       const error: SerializedError = new BridgeError(
         "BridgeClosed",
         `Link closed before "${entry.routeFrom}" completed`
       ).toSerialized();
       if (entry.kind === "req") {
-        link.client.bridge.send({ t: "res", id: entry.clientId, ok: false, error });
+        this.send(link.client, { t: "res", id: entry.clientId, ok: false, error });
       } else {
-        link.client.bridge.send({ t: "sres", id: entry.clientId, ok: false, error });
+        this.send(link.client, { t: "sres", id: entry.clientId, ok: false, error });
       }
     }
 
@@ -728,7 +886,7 @@ export class HubImpl<Meta = unknown> {
         options?.timeoutMs !== undefined
           ? setTimeout(() => {
               if (!record.pending.delete(id)) return;
-              record.bridge.send({ t: "cancel", id });
+              this.send(record, { t: "cancel", id });
               reject(
                 new BridgeError(
                   "Timeout",
@@ -739,7 +897,7 @@ export class HubImpl<Meta = unknown> {
           : undefined;
 
       record.pending.set(id, { resolve, reject, timer });
-      record.bridge.send({ t: "req", id, route, args, chain: [record.id] });
+      this.send(record, { t: "req", id, route, args, chain: [record.id] });
     });
   }
 
@@ -750,12 +908,12 @@ export class HubImpl<Meta = unknown> {
     onError?: (error: BridgeError) => void
   ): () => void {
     const id = ++record.nextId;
-    record.subscriptions.set(id, { route, callback, onError });
-    record.bridge.send({ t: "sub", id, route, chain: [record.id] });
+    record.outboundSubscriptions.set(id, { route, callback, onError });
+    this.send(record, { t: "sub", id, route, chain: [record.id] });
 
     return () => {
-      if (!record.subscriptions.delete(id)) return;
-      record.bridge.send({ t: "unsub", id });
+      if (!record.outboundSubscriptions.delete(id)) return;
+      this.send(record, { t: "unsub", id });
     };
   }
 
@@ -782,9 +940,9 @@ export class HubImpl<Meta = unknown> {
     const eventRoute = suffix ? `${route}.${suffix}` : route;
 
     for (const record of this.ports.values()) {
-      for (const [id, subscription] of record.subscriptions) {
+      for (const [id, subscription] of record.inboundSubscriptions) {
         if (subscription.route !== eventRoute) continue;
-        record.bridge.send({ t: "evt", id, payload: args });
+        this.send(record, { t: "evt", id, payload: args });
       }
     }
 
@@ -800,9 +958,9 @@ export class HubImpl<Meta = unknown> {
 
   private dropSubscriptions(route: string): void {
     for (const record of this.ports.values()) {
-      for (const [id, subscription] of record.subscriptions) {
+      for (const [id, subscription] of record.inboundSubscriptions) {
         if (subscription.route === route || subscription.route.startsWith(`${route}.`)) {
-          record.subscriptions.delete(id);
+          record.inboundSubscriptions.delete(id);
         }
       }
     }
@@ -833,8 +991,14 @@ export class HubImpl<Meta = unknown> {
     return { bridgeId: record.origin.bridgeId, chain, meta: record.origin.meta };
   }
 
+  private send(record: PortRecord<Meta>, frame: Frame): void {
+    if (record.closed) return;
+    const session = record.session;
+    record.bridge.send(session === undefined ? frame : { ...frame, session });
+  }
+
   private fail(record: PortRecord<Meta>, id: number, code: string, message: string): void {
-    record.bridge.send({
+    this.send(record, {
       t: "res",
       id,
       ok: false,
@@ -843,7 +1007,7 @@ export class HubImpl<Meta = unknown> {
   }
 
   private failSub(record: PortRecord<Meta>, id: number, code: string, message: string): void {
-    record.bridge.send({
+    this.send(record, {
       t: "sres",
       id,
       ok: false,
@@ -864,18 +1028,26 @@ export class HubImpl<Meta = unknown> {
     this.ports.delete(record.id);
     record.off();
 
+    for (const controller of record.inflight.values()) controller.abort();
+    record.inflight.clear();
+
+    // Links are removed before the port is marked closed so their terminal
+    // frames can still reach the peer.
     for (let index = this.links.length - 1; index >= 0; index -= 1) {
       const link = this.links[index];
       if (link.client === record || link.server === record) this.removeLink(link);
     }
+
+    record.closed = true;
 
     for (const pending of record.pending.values()) {
       if (pending.timer) clearTimeout(pending.timer);
       pending.reject(new BridgeError("BridgeClosed", `Port "${record.id}" was disposed`));
     }
     record.pending.clear();
-    record.subscriptions.clear();
-    record.inflight.clear();
+    record.inboundSubscriptions.clear();
+    record.outboundSubscriptions.clear();
+    record.seenSessions.clear();
     record.bridge.close();
   }
 

@@ -22,6 +22,8 @@ export type Frame =
   | {
       readonly t: "req";
       readonly id: number;
+      /** Preload document identity; lets the main side reset stale state on reload. */
+      readonly session?: string;
       readonly route: string;
       readonly args: unknown[];
       readonly chain: readonly string[];
@@ -29,14 +31,21 @@ export type Frame =
   | {
       readonly t: "sub";
       readonly id: number;
+      /** Preload document identity; lets the main side reset stale state on reload. */
+      readonly session?: string;
       readonly route: string;
       readonly chain: readonly string[];
     }
-  | ({ readonly t: "res"; readonly id: number } & Result)
-  | ({ readonly t: "sres"; readonly id: number } & DistributionResult)
-  | { readonly t: "evt"; readonly id: number; readonly payload: readonly unknown[] }
-  | { readonly t: "unsub"; readonly id: number }
-  | { readonly t: "cancel"; readonly id: number };
+  | ({ readonly t: "res"; readonly id: number; readonly session?: string } & Result)
+  | ({ readonly t: "sres"; readonly id: number; readonly session?: string } & DistributionResult)
+  | {
+      readonly t: "evt";
+      readonly id: number;
+      readonly session?: string;
+      readonly payload: readonly unknown[];
+    }
+  | { readonly t: "unsub"; readonly id: number; readonly session?: string }
+  | { readonly t: "cancel"; readonly id: number; readonly session?: string };
 
 export type DistributionResult =
   | { readonly ok: true }

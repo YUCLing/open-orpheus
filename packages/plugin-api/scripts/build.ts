@@ -13,7 +13,8 @@ import {
 import type { Dirent } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import ts from "typescript";
 
@@ -1109,6 +1110,7 @@ function assertConsumable(): void {
         'import type * as preload from "@open-orpheus/plugin-api/preload";',
         'import type * as pluginManager from "@open-orpheus/plugin-api/plugin-manager";',
         'import type * as configuration from "@open-orpheus/plugin-api/configuration";',
+        'import * as client from "@open-orpheus/plugin-api/client";',
         'import type { LoadedModule, RegistryLoad } from "@open-orpheus/plugin-api";',
         'import type { PlaybackMode } from "@open-orpheus/plugin-api/host/src/shared/types/playback-mode.js";',
         'import type { PlaybackStatus } from "@open-orpheus/plugin-api/host/src/main/playback/types.js";',
@@ -1122,6 +1124,7 @@ function assertConsumable(): void {
         "export type Preload = typeof preload;",
         "export type PluginManager = typeof pluginManager;",
         "export type Configuration = typeof configuration;",
+        "export type Client = typeof client;",
         "export type MainPluginModule = main.PluginModule;",
         "export type PreloadPluginModule = preload.PluginModule;",
         "export type PluginManagerPluginModule = pluginManager.PluginModule;",
@@ -1169,6 +1172,34 @@ function assertConsumable(): void {
         },
       },
     ];
+
+    const clientModule = path.join(packageDir, "dist", "client", "index.js");
+    if (!existsSync(clientModule)) {
+      throw new Error("Packed plugin API is missing the ./client runtime entry");
+    }
+    try {
+      execFileSync(
+        process.execPath,
+        [
+          "--input-type=module",
+          "-e",
+          [
+            "const m = await import(process.argv[1]);",
+            'if (typeof m.connect !== "function" || typeof m.createClient !== "function" || typeof m.BridgeRequestError !== "function") {',
+            '  console.error("missing client exports", Object.keys(m));',
+            "  process.exit(3);",
+            "}",
+          ].join("\n"),
+          pathToFileURL(clientModule).href,
+        ],
+        { stdio: "pipe" }
+      );
+    } catch (error) {
+      throw new Error(
+        "Packed plugin API ./client entry cannot be loaded outside the repository:\n" +
+          (error instanceof Error ? error.message : String(error))
+      );
+    }
 
     for (const check of checks) {
       const program = ts.createProgram([consumerPath], {

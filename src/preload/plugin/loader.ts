@@ -355,11 +355,36 @@ export class PreloadPluginLoader {
     };
   }
 
+  /**
+   * Dispose main-world mounts/exposures, continuing past individual failures.
+   *
+   * Failed handles stay registered for a cleanup retry; the aggregate error
+   * makes the lifecycle keep the module instead of declaring a clean stop.
+   */
   private disposeMainWorld(id: string): void {
-    const mounts = this.mainWorldMounts.get(id);
-    if (!mounts) return;
+    const handles = this.mainWorldMounts.get(id);
+    if (!handles) return;
+    // Detach before disposal: successful handles splice themselves out of the
+    // registered list, which would skip entries while iterating it.
     this.mainWorldMounts.delete(id);
-    for (const mount of mounts) mount.dispose();
+
+    const failed: Array<{ dispose(): void }> = [];
+    const errors: unknown[] = [];
+    for (const handle of handles) {
+      try {
+        handle.dispose();
+      } catch (error) {
+        failed.push(handle);
+        errors.push(error);
+        LOGGER.error({ pluginId: id, err: toError(error) }, "Main-world cleanup failed");
+      }
+    }
+
+    if (failed.length > 0) {
+      this.mainWorldMounts.set(id, failed);
+      throw new AggregateError(errors, `Failed to dispose ${failed.length} main-world handle(s)`);
+    }
+    this.mainWorldMounts.delete(id);
   }
 
   private loadPluginModule(id: string): Promise<PluginModule> {
@@ -401,7 +426,14 @@ export class PreloadPluginLoader {
     this.registrySourceMap.delete(id);
     this.moduleCache.delete(id);
     this.pendingRemovals.delete(id);
-    this.disposeMainWorld(id);
+    try {
+      this.disposeMainWorld(id);
+    } catch (error) {
+      // The record is gone, so there is no retry path; do not keep handles
+      // that would conflict with a later plugin using the same id.
+      this.mainWorldMounts.delete(id);
+      LOGGER.error({ pluginId: id, err: toError(error) }, "Plugin removal cleanup failed");
+    }
     this.pluginRegistry.forget(id);
   }
 
@@ -482,7 +514,6 @@ export class PreloadPluginLoader {
       },
       onChange: (snapshot) => {
         if (snapshot.state.kind === LifecycleStateKind.Failed) {
-          this.disposeMainWorld(id);
           LOGGER.error(
             {
               pluginId: id,

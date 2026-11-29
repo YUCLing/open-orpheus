@@ -90,6 +90,104 @@ describe("PreloadPluginLoader", () => {
     expect(loader.plugins[0].status).toBe("pending");
   });
 
+  it("keeps main-world handles when the plugin cleanup fails", async () => {
+    const disposeMount = vi.fn();
+    const mainWorld = {
+      mount: vi.fn(() => ({ dispose: disposeMount })),
+      expose: vi.fn(() => ({ dispose: vi.fn() })),
+    };
+
+    const loader = new PreloadPluginLoader({
+      sources: new Map([
+        [
+          "a",
+          "module.exports = { activate(runtime) { runtime.mainWorld.mount('demo', { ping() { return 1; } }); }, deactivate() { throw new Error('cleanup failed'); } };",
+        ],
+      ]),
+      registry: createRegistry(),
+      mainWorld,
+      evaluate: (source, id) => evaluatePreloadModule(source, id, () => ({})),
+    });
+
+    await loader.activateAll();
+    await loader.deactivateAll();
+
+    expect(disposeMount).not.toHaveBeenCalled();
+  });
+
+  it("disposes every main-world handle when all succeed", async () => {
+    const disposeFirst = vi.fn();
+    const disposeSecond = vi.fn();
+    const mainWorld = {
+      mount: vi
+        .fn()
+        .mockReturnValueOnce({ dispose: disposeFirst })
+        .mockReturnValueOnce({ dispose: disposeSecond }),
+      expose: vi.fn(() => ({ dispose: vi.fn() })),
+    };
+
+    const loader = new PreloadPluginLoader({
+      sources: new Map([
+        [
+          "a",
+          "module.exports = { activate(runtime) { runtime.mainWorld.mount('a', { ping() { return 1; } }); runtime.mainWorld.mount('b', { ping() { return 1; } }); } };",
+        ],
+      ]),
+      registry: createRegistry(),
+      mainWorld,
+      evaluate: (source, id) => evaluatePreloadModule(source, id, () => ({})),
+    });
+
+    await loader.activateAll();
+    await loader.deactivateAll();
+
+    expect(disposeFirst).toHaveBeenCalledOnce();
+    expect(disposeSecond).toHaveBeenCalledOnce();
+  });
+
+  it("continues cleanup after one main-world handle fails", async () => {
+    let locked = true;
+    const disposeFirst = vi.fn(() => {
+      if (locked) throw new Error("global is not deletable");
+    });
+    const disposeSecond = vi.fn();
+    const mainWorld = {
+      mount: vi
+        .fn()
+        .mockReturnValueOnce({ dispose: disposeFirst })
+        .mockReturnValueOnce({ dispose: disposeSecond }),
+      expose: vi.fn(() => ({ dispose: vi.fn() })),
+    };
+
+    const loader = new PreloadPluginLoader({
+      sources: new Map([
+        [
+          "a",
+          "module.exports = { activate(runtime) { runtime.mainWorld.mount('a', { ping() { return 1; } }); runtime.mainWorld.mount('b', { ping() { return 1; } }); } };",
+        ],
+      ]),
+      registry: createRegistry(),
+      mainWorld,
+      evaluate: (source, id) => evaluatePreloadModule(source, id, () => ({})),
+    });
+
+    await loader.activateAll();
+    await loader.deactivateAll();
+
+    expect(disposeFirst).toHaveBeenCalledOnce();
+    expect(disposeSecond).toHaveBeenCalledOnce();
+
+    const retained = (
+      loader as unknown as {
+        mainWorldMounts: Map<string, Array<{ dispose(): void }>>;
+      }
+    ).mainWorldMounts.get("a");
+    expect(retained).toHaveLength(1);
+    expect(retained?.[0]?.dispose).toBe(disposeFirst);
+
+    locked = false;
+  });
+
   it("disposes main-world mounts and exposures with the plugin epoch", async () => {
     const disposeMount = vi.fn();
     const disposeExpose = vi.fn();
