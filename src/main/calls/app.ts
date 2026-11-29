@@ -408,7 +408,7 @@ registerCallHandler<[string, string, "", string], void>(
 registerCallHandler<[string, string], void>("app.chooseColor", (event, type, initial) => {
   const wc = event.sender;
   if (wc.isDestroyed()) return;
-  void !(async () => {
+  void (async () => {
     const color = await pickColor(
       initial as `#${string}`,
       BrowserWindow.fromWebContents(wc) ?? undefined

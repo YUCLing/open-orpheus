@@ -11,4 +11,4 @@
  */
 
 /** Rust toolchain installed by the packagers and CI. */
-export const RUST_VERSION = "1.99.1";
+export const RUST_VERSION = "1.100.1";

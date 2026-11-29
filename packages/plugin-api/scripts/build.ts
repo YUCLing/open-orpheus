@@ -1201,6 +1201,12 @@ function assertConsumable(): void {
       );
     }
 
+    // Only the copied package and the consumer file are ours to fix. A
+    // dependency's own declarations are not, and their diagnostics vary with
+    // the consumer's TypeScript version: `keyv` 6.1.0, for example, overrides
+    // `Hookified.stats` with an unrelated `KeyvStats` shape, which no released
+    // `hookified` accepts. Same policy as assertDeclarationTreesResolve().
+    const ownedRoot = `${path.resolve(root)}${path.sep}`;
     for (const check of checks) {
       const program = ts.createProgram([consumerPath], {
         ...check.options,
@@ -1212,7 +1218,10 @@ function assertConsumable(): void {
         allowSyntheticDefaultImports: true,
         types: ["node"],
       });
-      const diagnostics = ts.getPreEmitDiagnostics(program);
+      const diagnostics = ts.getPreEmitDiagnostics(program).filter((diagnostic) => {
+        if (!diagnostic.file) return true;
+        return path.resolve(diagnostic.file.fileName).startsWith(ownedRoot);
+      });
       if (diagnostics.length > 0) {
         throw new Error(
           `Packed plugin API is not consumable outside the repository (${check.name}):\n` +

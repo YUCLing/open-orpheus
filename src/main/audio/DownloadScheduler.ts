@@ -197,13 +197,12 @@ export default class DownloadScheduler {
 
       const { gap } = gapResult;
       try {
-        for await (const chunk of this.downloadRange(
+        for await (const _chunk of this.downloadRange(
           gap.start,
           gap.end,
           "background",
           this.backgroundController.signal
         )) {
-          void chunk;
           // The background worker only persists bytes and updates the tracker.
         }
         this.backgroundRetryDelay = BACKGROUND_RETRY_MIN_DELAY;

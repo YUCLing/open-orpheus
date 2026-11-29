@@ -1,0 +1,309 @@
+diff --git a/dist/client.js b/dist/client.js
+index 7cdd0a81f26c4ead2f14af552603cc75eb607e01..f50c3207bc9dd5e7c6ef069db38a43d292414329 100644
+--- a/dist/client.js
++++ b/dist/client.js
+@@ -61,12 +61,14 @@ export class RPCClient extends AsyncEventEmitter {
+             return promise;
+         }
+         const signal = options?.signal ?? AbortSignal.timeout(10e3);
++        signal.throwIfAborted();
+         const onAbort = (_) => {
+             // eslint-disable-next-line typescript/no-use-before-define
+             this.removeListener(RPCEvents.Ready, onReady);
+             // eslint-disable-next-line typescript/no-use-before-define
+             this.transport.removeListener('close', onClose);
+             const reason = signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason));
++            void this.transport.close({ signal }).catch(() => {});
+             reject(reason);
+         };
+         const onReady = () => {
+@@ -83,21 +85,18 @@ export class RPCClient extends AsyncEventEmitter {
+             this.#expectedNonces.clear();
+             this.readyTimestamp = null;
+             this.emit(Events.Disconnected);
+-            reject(new RPCEventError(JSON.stringify(data)));
++            reject(new RPCEventError(JSON.stringify(data) ?? 'connection closed'));
+         };
+         signal.addEventListener('abort', onAbort);
+         this.once(RPCEvents.Ready, onReady);
+         this.transport.once('close', onClose);
+-        try {
+-            await this.transport.connect();
+-        }
+-        catch (error) {
++        void this.transport.connect({ signal }).catch((error) => {
+             this.readyTimestamp = null;
+             signal.removeEventListener('abort', onAbort);
+             this.removeListener(RPCEvents.Ready, onReady);
+             this.transport.removeListener('close', onClose);
+             reject(error);
+-        }
++        });
+         return promise;
+     }
+     /**
+diff --git a/dist/ipc.d.ts b/dist/ipc.d.ts
+index b276bb1ddcfc8ae0ce0e16f91883cbd6051faecb..3878f30d1af437454de4c75722df473fd62df858 100644
+--- a/dist/ipc.d.ts
++++ b/dist/ipc.d.ts
+@@ -19,7 +19,7 @@ export declare class IPCTransport extends AsyncEventEmitter {
+     private socket;
+     private readonly working;
+     constructor(client: RPCClient);
+-    connect(): Promise<void>;
++    connect(options?: RequestOptions): Promise<void>;
+     private decode;
+     onClose(data: unknown): void;
+     onError(error: unknown): void;
+diff --git a/dist/ipc.js b/dist/ipc.js
+index 9115d21d7bae8dab17931c6c37bbe794780ccd56..9957745087c8dd0c0e1be4c8fbc8036a520a7ecc 100644
+--- a/dist/ipc.js
++++ b/dist/ipc.js
+@@ -1,5 +1,6 @@
+ import { Buffer } from 'node:buffer';
+ import { randomUUID } from 'node:crypto';
++import { once } from 'node:events';
+ import fs from 'node:fs/promises';
+ import { createConnection, Socket } from 'node:net';
+ import path from 'node:path';
+@@ -15,38 +16,50 @@ var OPCodes;
+ })(OPCodes || (OPCodes = {}));
+ async function canOpenFile(path) {
+     try {
+-        await fs.access(path);
+-        return true;
++        const stat = await fs.lstat(path);
++        return stat.isSocket() && stat.uid === process.getuid?.();
+     }
+     catch {
+         return false;
+     }
+ }
+-async function getIPCPath(id) {
++function getIPCPaths() {
+     if (process.platform === 'win32') {
+-        return String.raw `\\?\pipe\discord-ipc-${id}`;
++        return Array.from({ length: 10 }, (_, id) => String.raw `\\?\pipe\discord-ipc-${id}`);
+     }
+-    // Unix: check XDG_RUNTIME_DIR, TMPDIR, TMP, TEMP, then /tmp.
+-    const prefix = process.env.XDG_RUNTIME_DIR ?? process.env.TMPDIR ?? '/tmp';
+-    // Flatpak/Snap sandboxes nest the socket under app subdirs.
+-    const bases = [prefix, path.join(prefix, 'app', 'com.discordapp.Discord'), path.join(prefix, 'snap.discord')];
+-    for (const base of bases) {
+-        const candidate = path.join(base, `discord-ipc-${id}`);
+-        if (await canOpenFile(candidate))
+-            return candidate;
+-    }
+-    return path.join(prefix, `discord-ipc-${id}`);
++    const { XDG_RUNTIME_DIR, TMPDIR, TMP, TEMP } = process.env;
++    const prefixes = new Set([XDG_RUNTIME_DIR, TMPDIR, TMP, TEMP, '/tmp']);
++    const bases = [...prefixes]
++        .filter((prefix) => prefix && path.isAbsolute(prefix))
++        .flatMap((prefix) => [
++        prefix,
++        path.join(prefix, 'app', 'com.discordapp.Discord'),
++        path.join(prefix, 'snap.discord'),
++    ]);
++    return [...new Set(bases)].flatMap((base) => Array.from({ length: 10 }, (_, id) => path.join(base, `discord-ipc-${id}`)));
+ }
+-async function getIPC(id) {
+-    const { promise, resolve, reject } = Promise.withResolvers();
+-    const path = await getIPCPath(id);
+-    const onError = async () => reject(new Error('Could not connect'));
+-    const socket = createConnection(path, () => {
+-        socket.removeListener('error', onError);
+-        resolve(socket);
+-    });
+-    socket.once('error', onError);
+-    return promise;
++async function getIPC(signal) {
++    for (const socketPath of getIPCPaths()) {
++        signal.throwIfAborted();
++        if (process.platform !== 'win32' && !(await canOpenFile(socketPath)))
++            continue;
++        signal.throwIfAborted();
++        try {
++            const socket = createConnection(socketPath);
++            try {
++                await once(socket, 'connect', { signal });
++                return socket;
++            }
++            catch (error) {
++                socket.destroy();
++                throw error;
++            }
++        }
++        catch {
++            signal.throwIfAborted();
++        }
++    }
++    throw new Error('Could not connect');
+ }
+ export function encode(op, data) {
+     const stringifiedData = JSON.stringify(data);
+@@ -61,6 +74,7 @@ export class IPCTransport extends AsyncEventEmitter {
+     client;
+     socket;
+     working;
++    connectionAbort;
+     constructor(client) {
+         super();
+         this.client = client;
+@@ -71,16 +85,21 @@ export class IPCTransport extends AsyncEventEmitter {
+             buffer: Buffer.from([]),
+         };
+     }
+-    async connect() {
+-        for (let id = 0; id < 10; id++) {
+-            try {
+-                this.socket = await getIPC(id);
+-                break;
+-            }
+-            catch (error) {
+-                if (id === 9)
+-                    throw error;
++    async connect(options) {
++        const controller = new AbortController();
++        this.connectionAbort = controller;
++        const signal = options?.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal;
++        try {
++            const socket = await getIPC(signal);
++            if (signal.aborted) {
++                socket.destroy();
++                signal.throwIfAborted();
+             }
++            this.socket = socket;
++        }
++        finally {
++            if (this.connectionAbort === controller)
++                this.connectionAbort = undefined;
+         }
+         this.socket.on('close', this.onClose.bind(this));
+         this.socket.on('error', this.onError.bind(this));
+@@ -93,7 +112,8 @@ export class IPCTransport extends AsyncEventEmitter {
+         this.socket.pause();
+         this.socket.on('readable', this.decode.bind(this));
+     }
+-    async decode() {
++    decode() {
++        const socket = this.socket;
+         let packet;
+         const chunks = [];
+         while ((packet = this.socket.read()) !== null) {
+@@ -101,41 +121,48 @@ export class IPCTransport extends AsyncEventEmitter {
+         }
+         if (chunks.length === 0)
+             return;
+-        const packets = Buffer.concat([this.working.buffer, ...chunks]);
+-        if (this.working.buffer.byteLength === 0) {
+-            this.working.op = packets.readInt32LE(0);
+-            this.working.len = packets.readInt32LE(4);
+-        }
+-        this.working.buffer = packets;
+-        const { op, len } = this.working;
+-        let data;
+-        try {
+-            data = JSON.parse(packets.subarray(8, len + 8).toString());
+-        }
+-        catch {
+-            return;
+-        }
+-        this.working.buffer = Buffer.from([]);
+-        // Pong and Handshake is done from the client
+-        switch (op) {
+-            case OPCodes.Ping:
+-                this.send(data, OPCodes.Pong);
+-                break;
+-            case OPCodes.Frame:
+-                if (!data) {
++        this.working.buffer = Buffer.concat([this.working.buffer, ...chunks]);
++        while (this.working.buffer.length >= 8 && !socket.destroyed) {
++            const op = this.working.buffer.readUInt32LE(0);
++            const len = this.working.buffer.readUInt32LE(4);
++            if (len > 64 * 1024) {
++                socket.destroy();
++                return;
++            }
++            if (this.working.buffer.length < len + 8)
++                return;
++            const payload = this.working.buffer.subarray(8, len + 8);
++            this.working.buffer = this.working.buffer.subarray(len + 8);
++            let data;
++            try {
++                data = JSON.parse(payload.toString());
++            }
++            catch {
++                socket.destroy();
++                return;
++            }
++            switch (op) {
++                case OPCodes.Ping:
++                    this.send(data, OPCodes.Pong);
++                    break;
++                case OPCodes.Frame:
++                    if (typeof data !== 'object' || data === null) {
++                        socket.destroy();
++                        return;
++                    }
++                    this.emit('message', data);
++                    break;
++                case OPCodes.Close:
++                    this.onClose(data);
+                     return;
+-                }
+-                this.emit('message', data);
+-                break;
+-            case OPCodes.Close:
+-                this.emit('close', data);
+-                break;
+-            default:
+-                break;
++                default:
++                    break;
++            }
+         }
+     }
+     onClose(data) {
+         this.socket.removeAllListeners();
++        this.socket.destroy();
+         this.socket = new Socket();
+         this.working.buffer = Buffer.from([]);
+         const error = typeof data === 'boolean' ? new Error('socket closed') : data;
+@@ -148,16 +175,32 @@ export class IPCTransport extends AsyncEventEmitter {
+         this.socket.write(encode(op, data));
+     }
+     async close(options) {
++        this.connectionAbort?.abort(new Error('IPC connection closed'));
++        const socket = this.socket;
++        if (socket.pending || socket.destroyed) {
++            socket.destroy();
++            return;
++        }
+         const { promise, resolve, reject } = Promise.withResolvers();
+         const signal = options?.signal ?? AbortSignal.timeout(10e3);
+-        const onAbort = (_) => reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)));
+-        this.once('close', (error) => {
++        const onAbort = () => {
++            signal.removeEventListener('abort', onAbort);
++            this.removeListener('close', onClose);
++            socket.destroy();
++            reject(signal.reason instanceof Error ? signal.reason : new Error(String(signal.reason)));
++        };
++        const onClose = (error) => {
+             signal.removeEventListener('abort', onAbort);
+             resolve(error);
+-        });
+-        signal.addEventListener('abort', onAbort);
++        };
++        this.once('close', onClose);
++        signal.addEventListener('abort', onAbort, { once: true });
++        if (signal.aborted) {
++            onAbort();
++            return promise;
++        }
+         this.send({}, OPCodes.Close);
+-        this.socket.end();
++        socket.end();
+         return promise;
+     }
+     /**
