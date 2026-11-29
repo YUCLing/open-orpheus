@@ -344,6 +344,12 @@ export const activate: PluginModule["activate"] = (runtime: PluginRuntime) => {
 - 加载器会把这些方法适配到 hub（去掉 context 参数），注册为 `examplePlugin.*`，
   并在插件停用时释放。重新启用会求值新的 epoch 并挂载新的 handler；不会绑定或
   重新绑定任何 `window` 键。
+- `runtime.mainWorld.expose(name, api)` 在渲染进程主世界发布一个普通的
+  `window[name]`。宿主通过 `contextBridge.executeInMainWorld` 代理该值，并在
+  epoch 结束时移除该全局；重新启用会覆盖它，而不是重新绑定 contextBridge 键。
+  名称遵循 Electron `exposeInMainWorld` 的规则：只要 `window` 上已存在该键
+  （无论自有还是继承，包括 `document`、`location`、`__proto__`），就以相同的
+  “Cannot bind an API…” 错误拒绝。重新启用可以成功，因为旧导出会先被删除。
 - **仅支持方法。** 适配器只注册函数叶子；`mainWorld.mount` 目前不会发布数据值或
   `events` 分组。需要推送的数据请用方法或轮询调用。
 - **路由在窗口内是全局的。** 两个插件挂载同一路由会以 `MountConflict` 激活失败；

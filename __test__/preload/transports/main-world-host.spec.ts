@@ -1,0 +1,61 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.mock("electron", () => ({
+  contextBridge: {
+    executeInMainWorld: ({
+      func,
+      args,
+    }: {
+      func: (...args: unknown[]) => unknown;
+      args: unknown[];
+    }) => func(...args),
+  },
+  ipcRenderer: { on: vi.fn(), off: vi.fn(), send: vi.fn() },
+}));
+
+import { createMainWorldHost } from "@preload/transports/main-world-host";
+
+const scope = globalThis as unknown as { window: Record<string, unknown> };
+
+beforeEach(() => {
+  scope.window = {};
+});
+
+describe("createMainWorldHost", () => {
+  it("assigns and removes a real window global", () => {
+    const host = createMainWorldHost();
+    const api = { greet: () => "hi" };
+
+    const handle = host.expose("demoApi", api);
+    expect(scope.window.demoApi).toBe(api);
+
+    handle.dispose();
+    expect("demoApi" in scope.window).toBe(false);
+    host.dispose();
+  });
+
+  it("allows re-exposing after dispose, but not concurrently", () => {
+    const host = createMainWorldHost();
+    host.expose("demoApi", { version: 1 });
+
+    expect(() => host.expose("demoApi", { version: 2 })).toThrow(
+      /Cannot bind an API on top of an existing property/
+    );
+
+    host.dispose();
+  });
+
+  it("mirrors Electron by rejecting any existing window property", () => {
+    scope.window.document = {};
+    const host = createMainWorldHost();
+
+    expect(() => host.expose("document", {})).toThrow(
+      /Cannot bind an API on top of an existing property/
+    );
+    expect(() => host.expose("__proto__", {})).toThrow(
+      /Cannot bind an API on top of an existing property/
+    );
+
+    host.dispose();
+  });
+});

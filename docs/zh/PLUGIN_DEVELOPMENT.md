@@ -313,6 +313,9 @@ export const mount: ConfigurationModule["mount"] = (root, context) => {
   plugin-manager preload realm 中通过 `runtime.mainWorld.mount(...)` 发布；插件同时
   声明该 realm 时，宿主会先激活它再挂载面板；面板打包
   `@open-orpheus/plugin-api/client` 并调用 `connect<Api>(route)` 访问该 API。
+  若需要普通渲染进程全局而不是桥接路由，使用
+  `runtime.mainWorld.expose("myPlugin", api)`：它定义 `window.myPlugin`，在插件
+  epoch 结束时移除，重新启用时覆盖而不是重新绑定 `contextBridge` 键。
 - 仅在真正出错时抛错；失败按插件单独报告，不会影响插件的其他 realm。
 - 插件可以只声明 `configuration`、只声明 `plugin-manager` realm，或两者都声明。
 

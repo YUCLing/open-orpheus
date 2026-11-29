@@ -33,19 +33,27 @@ export function evaluatePreloadModule(
   const module = { exports: {} as Record<string, unknown> };
   // Preload plugins are trusted CJS bundles evaluated in the preload context;
   // this is the loader, not an eval of renderer-controlled input.
+  // Electron provides `process` and `global` as parameters of this preload
+  // module, not as globals. `new Function` only resolves globals, so plugin
+  // bundles receive both through the factory parameters below (`global` is
+  // bound to `globalThis`).
   // oxlint-disable-next-line typescript/no-implied-eval
   const factory = new Function(
     "module",
     "exports",
     "require",
+    "process",
+    "global",
     `${source}\n//# sourceURL=open-orpheus-plugin://${id}/preload.cjs`
   ) as (
     module: { exports: Record<string, unknown> },
     exports: Record<string, unknown>,
-    require: PreloadRequire
+    require: PreloadRequire,
+    process: NodeJS.Process,
+    global: typeof globalThis
   ) => void;
 
-  factory(module, module.exports, requireModule);
+  factory(module, module.exports, requireModule, process, globalThis);
   return module.exports;
 }
 
@@ -130,6 +138,9 @@ export class PreloadPluginLoader {
     this.activationTimeoutMs = options.activationTimeoutMs;
     this.mainWorld = options.mainWorld ?? {
       mount: () => {
+        throw new Error("No main-world bridge host is installed for this realm");
+      },
+      expose: () => {
         throw new Error("No main-world bridge host is installed for this realm");
       },
     };
@@ -302,6 +313,7 @@ export class PreloadPluginLoader {
       plugins: this.pluginRegistry.forPlugin(id),
       mainWorld: {
         mount: (route, impl) => this.mountMainWorld(id, route, impl),
+        expose: (name, api) => this.exposeMainWorld(id, name, api),
       },
     };
   }
@@ -317,17 +329,27 @@ export class PreloadPluginLoader {
     route: string,
     impl: Record<string, unknown>
   ): { dispose(): void } {
-    const mount = this.mainWorld.mount(route, adaptMainWorldHandlers(impl) as never);
-    const mounts = this.mainWorldMounts.get(id) ?? [];
-    mounts.push(mount);
-    this.mainWorldMounts.set(id, mounts);
+    return this.trackMainWorld(
+      id,
+      this.mainWorld.mount(route, adaptMainWorldHandlers(impl) as never)
+    );
+  }
+
+  private exposeMainWorld(id: string, name: string, api: unknown): { dispose(): void } {
+    return this.trackMainWorld(id, this.mainWorld.expose(name, api));
+  }
+
+  private trackMainWorld(id: string, handle: { dispose(): void }): { dispose(): void } {
+    const handles = this.mainWorldMounts.get(id) ?? [];
+    handles.push(handle);
+    this.mainWorldMounts.set(id, handles);
 
     return {
       dispose: () => {
-        mount.dispose();
+        handle.dispose();
         const current = this.mainWorldMounts.get(id);
         if (!current) return;
-        const index = current.indexOf(mount);
+        const index = current.indexOf(handle);
         if (index !== -1) current.splice(index, 1);
       },
     };

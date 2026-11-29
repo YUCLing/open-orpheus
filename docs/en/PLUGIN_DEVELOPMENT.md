@@ -199,6 +199,11 @@ ever rebound. The panel bundles `@open-orpheus/plugin-api/client` and calls
 `connect<Api>("examplePlugin")`; the host activates that realm before mounting
 the panel, so the API is available.
 
+For a plain renderer global instead of a bridge route, use
+`runtime.mainWorld.expose("myPlugin", api)`. It defines `window.myPlugin`,
+works from the preload realm, and is removed when the plugin epoch ends;
+re-enabling overwrites it rather than rebinding a `contextBridge` key.
+
 ## Host registry
 
 `runtime.registry` exposes the host modules for the current realm. It is

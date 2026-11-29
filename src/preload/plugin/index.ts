@@ -7,13 +7,9 @@ import type {
 } from "@shared/contracts/plugin-manager-api";
 import { serializeRuntimeState } from "@shared/plugin/runtime-state";
 import { PreloadPluginLoader, type PreloadRequire } from "./loader";
-import {
-  createLazyMainWorldHost,
-  type LazyMainWorldHost,
-} from "@preload/transports/lazy-main-world";
+import { createMainWorldHost } from "@preload/transports/main-world-host";
 import type { HubImpl } from "@shared/bridge/hub";
 import type { Realm } from "@shared/bridge/realm";
-import type { PluginMainWorldHost } from "@shared/plugin/realms/preload/index";
 import { createRegistry, type RegistryLoad } from "@shared/plugin/registry";
 import { LOADED_REALM_IDS } from "virtual:open-orpheus/realm-runtime";
 
@@ -64,8 +60,7 @@ export async function installPreloadPlugins(
     resolveReady = resolve;
   });
 
-  const lazyMainWorld: LazyMainWorldHost | null = options.hub ? null : createLazyMainWorldHost();
-  const mainWorld: PluginMainWorldHost = options.hub ?? lazyMainWorld!;
+  const mainWorld = createMainWorldHost(options.hub);
   const current = new PreloadPluginLoader({
     sources: new Map(),
     registry: createRegistry(load),
@@ -87,7 +82,7 @@ export async function installPreloadPlugins(
 
   window.addEventListener("unload", () => {
     void current.deactivateAll();
-    lazyMainWorld?.dispose();
+    mainWorld.dispose();
   });
 
   // Events that arrive while the initial snapshot is loading must be applied

@@ -41,6 +41,16 @@ describe("evaluatePreloadModule", () => {
     expect(module.electron).toBe(fakeElectron);
   });
 
+  it("provides the sandboxed preload wrapper globals", () => {
+    const module = evaluatePreloadModule(
+      "module.exports = { process: typeof process, global: typeof global };",
+      "globals"
+    ) as Record<string, string>;
+
+    expect(module.process).toBe("object");
+    expect(module.global).toBe("object");
+  });
+
   it("propagates require errors", () => {
     expect(() =>
       evaluatePreloadModule("require('fs');", "a", (id) => {
@@ -78,6 +88,34 @@ describe("PreloadPluginLoader", () => {
 
     await loader.deactivateAll();
     expect(loader.plugins[0].status).toBe("pending");
+  });
+
+  it("disposes main-world mounts and exposures with the plugin epoch", async () => {
+    const disposeMount = vi.fn();
+    const disposeExpose = vi.fn();
+    const mainWorld = {
+      mount: vi.fn(() => ({ dispose: disposeMount })),
+      expose: vi.fn(() => ({ dispose: disposeExpose })),
+    };
+
+    const loader = new PreloadPluginLoader({
+      sources: new Map([
+        [
+          "a",
+          "module.exports = { activate(runtime) { runtime.mainWorld.mount('demo', { ping() { return 1; } }); runtime.mainWorld.expose('demoGlobal', { ping() { return 1; } }); } };",
+        ],
+      ]),
+      registry: createRegistry(),
+      mainWorld,
+      evaluate: (source, id) => evaluatePreloadModule(source, id, () => ({})),
+    });
+
+    await loader.activateAll();
+    expect(mainWorld.expose).toHaveBeenCalledWith("demoGlobal", expect.anything());
+
+    await loader.deactivateAll();
+    expect(disposeMount).toHaveBeenCalledOnce();
+    expect(disposeExpose).toHaveBeenCalledOnce();
   });
 
   it("isolates a preload plugin that fails to export activate", async () => {

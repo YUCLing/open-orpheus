@@ -367,6 +367,14 @@ export const activate: PluginModule["activate"] = (runtime: PluginRuntime) => {
   registers them as `examplePlugin.*`, and disposes them when the plugin
   deactivates. Re-enabling evaluates a new epoch and mounts new handlers; no
   `window` key is ever bound or rebound.
+- `runtime.mainWorld.expose(name, api)` publishes a plain `window[name]` in the
+  renderer main world. The host proxies the value through
+  `contextBridge.executeInMainWorld` and removes the global when the epoch
+  ends, so re-enabling overwrites it instead of rebinding a contextBridge key.
+  Names follow Electron's `exposeInMainWorld` rule: a key that already exists
+  on `window` (own or inherited, including `document`, `location`, `__proto__`)
+  is rejected with the same "Cannot bind an API…" error. Re-enabling works
+  because the previous export was deleted first.
 - **Methods only.** The adapter registers function leaves; data values and an
   `events` group are not published by `mainWorld.mount` today. Use methods or a
   polling call for data you would otherwise push.
@@ -486,7 +494,8 @@ core bridge does not import Electron; only transports do).
 | `src/preload/transports/ipc-renderer-bridge.ts` | Preload side of the IPC transport            |
 | `src/preload/transports/main-world-bridge.ts`   | `__ooBridge` surface                         |
 | `src/preload/transports/unload.ts`              | Document-lifetime disposal helper            |
-| `src/shared/plugin/realms/*/index.ts`           | Runtime types handed to plugin realms        |
+| `src/shared/plugin/realms/common/index.ts`      | Shared preload/plugin-manager runtime types  |
+| `src/shared/plugin/realms/*/index.ts`           | Per-realm aliases and docs                   |
 | `src/preload/plugin/loader.ts`                  | Plugin realm loading and epoch-scoped mounts |
 | `gui/src/lib/bridge.ts`                         | `getBridge<T>()` for the app GUI             |
 | `gui/src/lib/env.ts`                            | `platform` / `versions` accessors            |
