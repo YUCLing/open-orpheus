@@ -523,8 +523,10 @@ describe("new menu controller", () => {
     await vi.waitFor(() => expect(mocks.WebContentsView.instances.length).toBeGreaterThan(1));
     for (const entry of mocks.WebContentsView.instances) {
       if (entry === mocks.WebContentsView.instances[0]) continue;
-      await vi.waitFor(() => expect(entry.handlers.has("menu.surface.ready")).toBe(true));
-      await entry.handlers.get("menu.surface.ready")!({});
+      await vi.waitFor(() =>
+        expect(entry.webContents.__handlers?.has("menu.surface.ready") ?? false).toBe(true)
+      );
+      await entry.webContents.__handlers!.get("menu.surface.ready")!({});
     }
     const overlayView = await vi.waitFor(() => {
       const candidate = mocks.WebContentsView.instances.find(
