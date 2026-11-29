@@ -71,15 +71,16 @@ export function createMainWorldHost(hub?: HubImpl<Realm>): MainWorldHost {
       return {
         dispose: () => {
           if (live.get(name) !== token) return;
-          live.delete(name);
           const removed = contextBridge.executeInMainWorld({
             func: (key: string) =>
               Reflect.deleteProperty(window as unknown as Record<string, unknown>, key),
             args: [name],
           });
           if (removed === false) {
+            // Keep the token: a non-deletable global must stay retryable.
             throw new Error(`Failed to remove main-world export "${name}"`);
           }
+          live.delete(name);
         },
       };
     },

@@ -364,13 +364,13 @@ export class PreloadPluginLoader {
   private disposeMainWorld(id: string): void {
     const handles = this.mainWorldMounts.get(id);
     if (!handles) return;
-    // Detach before disposal: successful handles splice themselves out of the
-    // registered list, which would skip entries while iterating it.
-    this.mainWorldMounts.delete(id);
 
+    // Iterate over a snapshot and leave the registry in place until every
+    // handle has been attempted; successful disposals may splice the live list.
+    const snapshot = handles.slice();
     const failed: Array<{ dispose(): void }> = [];
     const errors: unknown[] = [];
-    for (const handle of handles) {
+    for (const handle of snapshot) {
       try {
         handle.dispose();
       } catch (error) {

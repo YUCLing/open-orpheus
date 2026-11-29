@@ -45,6 +45,20 @@ describe("createMainWorldHost", () => {
     host.dispose();
   });
 
+  it("keeps a failed expose disposal retryable", () => {
+    const host = createMainWorldHost();
+    const handle = host.expose("demoApi", { version: 1 });
+
+    const deletion = vi.spyOn(Reflect, "deleteProperty").mockReturnValueOnce(false);
+    expect(() => handle.dispose()).toThrow(/Failed to remove main-world export/);
+    expect(scope.window.demoApi).toEqual({ version: 1 });
+
+    deletion.mockRestore();
+    handle.dispose();
+    expect("demoApi" in scope.window).toBe(false);
+    host.dispose();
+  });
+
   it("mirrors Electron by rejecting any existing window property", () => {
     scope.window.document = {};
     const host = createMainWorldHost();
