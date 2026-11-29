@@ -227,6 +227,18 @@
     return Object.entries(entry.realms);
   }
 
+  /**
+   * Realms worth reporting: those that still have reported instances (including
+   * instances left behind by an unfinished cleanup), plus realms whose windows
+   * are open while the plugin is enabled. Declared-but-empty realms are skipped.
+   */
+  function visibleRealmEntries(entry: PluginManagerEntry): Array<[string, PluginRealmSummary]> {
+    return realmEntries(entry).filter(
+      ([, summary]) =>
+        summary.instances.length > 0 || (entry.desired.enabled && summary.hostCount > 0)
+    );
+  }
+
   const configurationAttachments = new SvelteMap<string, { key: string; attachment: Attachment }>();
 
   function configurationAttachment(plugin: PluginManagerEntry): Attachment {
@@ -323,9 +335,13 @@
           <Wrench class="text-white" />
         </div>
       </button>
-      <div class="flex-1">
-        <h1 class="text-lg font-bold">{plugin.name}</h1>
-        <p class="text-gray-500">{plugin.author}</p>
+      <div class="min-w-0 flex-1 whitespace-nowrap">
+        <h1 class="overflow-hidden text-lg font-bold text-ellipsis" title={plugin.name}>
+          {plugin.name}
+        </h1>
+        <p class="overflow-hidden text-ellipsis text-gray-500" title={plugin.author}>
+          {plugin.author}
+        </p>
       </div>
       <div class="flex flex-col items-end gap-2">
         {#if plugin.kind === PluginKind.Builtin}
@@ -336,7 +352,7 @@
         </Badge>
       </div>
     </Card.Header>
-    <Card.Content>
+    <Card.Content class="flex-1">
       <p>{plugin.description}</p>
       {#if plugin.availability.kind === PluginAvailabilityKind.Conflict}
         <div class="mt-2 text-sm text-red-700">
@@ -368,37 +384,11 @@
           插件已停用，但清理未完成；其影响可能持续到清理成功或应用退出。
         </p>
       {/if}
-      {#each realmEntries(plugin) as [realm, summary] (realm)}
-        {@const showRealm =
-          summary.instances.length > 0 || (plugin.desired.enabled && summary.hostCount > 0)}
-        {#if showRealm}
-          <div class="mt-2 text-sm text-gray-600">
-            <span class="font-medium">{realmLabel(realm)}</span>
-            <span class="ml-2">窗口 {summary.hostCount}，实例 {summary.instances.length}</span>
-            {#each summary.instances as instance (instance.webContentsId)}
-              <span class="ml-2 rounded bg-gray-100 px-1">
-                #{instance.webContentsId}
-                {stateLabel(instance.state)}
-              </span>
-            {/each}
-            {#each summary.instances as instance (instance.webContentsId)}
-              {#if instance.state.error}
-                <p class="mt-1 text-xs text-red-700">
-                  #{instance.webContentsId}
-                  {instance.state.error}
-                </p>
-              {/if}
-            {/each}
-            {#if plugin.desired.enabled && summary.hostCount > summary.instances.length}
-              <span class="ml-2">等待上报</span>
-            {/if}
-          </div>
-        {/if}
-      {/each}
     </Card.Content>
-    <Card.Footer class="flex content-end">
-      <span class="flex-1 text-xs text-gray-500"
-        >v{plugin.version}<br /><code>{plugin.id}</code></span
+    <Card.Footer class="flex content-end gap-2">
+      <span
+        class="min-w-0 flex-1 overflow-hidden text-xs text-ellipsis whitespace-nowrap text-gray-500"
+        >v{plugin.version}<br /><code title={plugin.id} class="select-all">{plugin.id}</code></span
       >
       <div class="flex gap-2">
         {#if retryable(plugin)}
@@ -430,9 +420,11 @@
       if (!value) pluginDialog = null;
     }}
   >
-    <Dialog.Content>
-      <Dialog.Header>
-        <Dialog.Title>插件配置</Dialog.Title>
+    <Dialog.Content class="max-h-screen grid-rows-[auto_1fr] p-0">
+      <Dialog.Header class="p-6 pb-0">
+        <Dialog.Title>插件详情与配置</Dialog.Title>
+      </Dialog.Header>
+      <ScrollArea class="min-h-0 p-6 pt-0">
         <Dialog.Description class="text-foreground">
           <div class="flex gap-2">
             <div class="size-18 overflow-hidden rounded-lg">
@@ -443,7 +435,7 @@
                 {plugin.name}&nbsp;<span class="text-sm font-normal">v{plugin.version}</span>
               </h1>
               <p class="text-xs">{plugin.author}</p>
-              <p class="text-xs"><code>{plugin.id}</code></p>
+              <p class="text-xs"><code class="select-all">{plugin.id}</code></p>
             </div>
           </div>
           <p class="mt-4">{plugin.description}</p>
@@ -451,61 +443,105 @@
             <p class="mt-2 text-sm text-red-700">{plugin.error}</p>
           {/if}
         </Dialog.Description>
-      </Dialog.Header>
-      {#if !plugin.configuration.declared}
-        <p class="text-center">此插件暂无配置项</p>
-      {:else if !plugin.desired.enabled && configuration?.kind === PluginConfigurationStateKind.Failed && configuration.stage === PluginConfigurationFailureStage.Unmount}
-        <div class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-          <p>
-            {CONFIGURATION_STAGE_LABELS[
-              PluginConfigurationFailureStage.Unmount
-            ]}失败：{configuration.error}
-          </p>
-          <p class="mt-1 text-xs">
-            插件已停用，但配置面板的清理未完成；其监听器或定时器可能仍在运行。
-          </p>
-          <Button
-            variant="outline"
-            size="sm"
-            class="mt-2"
-            onclick={() => void retryConfigurationCleanup(plugin)}
-          >
-            重试清理
-          </Button>
-        </div>
-      {:else if !plugin.desired.enabled}
-        <p class="text-center">启用插件后可配置</p>
-      {:else}
-        <div class="space-y-2">
-          {#if configuration?.kind === PluginConfigurationStateKind.Failed}
-            <div class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">
-              <p>
-                {CONFIGURATION_STAGE_LABELS[
-                  configuration.stage ?? PluginConfigurationFailureStage.Import
-                ]}失败：{configuration.error}
-              </p>
-              {#if configuration.retryable}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  class="mt-2"
-                  onclick={() => void retryConfiguration(plugin)}
-                >
-                  重试配置
-                </Button>
-              {/if}
-            </div>
-          {:else if configurationBusy(configuration)}
-            <p class="text-sm text-gray-600">{CONFIGURATION_LABELS[configuration!.kind]}</p>
+        <Accordion.Root type="multiple" value={["configuration"]}>
+          {@const statusRealms = visibleRealmEntries(plugin)}
+          {#if statusRealms.length > 0}
+            <Accordion.Item value="status">
+              <Accordion.Trigger>状态</Accordion.Trigger>
+              <Accordion.Content>
+                {#each statusRealms as [realm, summary] (realm)}
+                  <div class="mt-2 text-sm text-gray-600">
+                    <span class="font-medium">{realmLabel(realm)}</span>
+                    <span class="ml-2"
+                      >窗口 {summary.hostCount}，实例 {summary.instances.length}</span
+                    >
+                    {#each summary.instances as instance (instance.webContentsId)}
+                      <span class="ml-2 rounded bg-gray-100 px-1">
+                        #{instance.webContentsId}
+                        {stateLabel(instance.state)}
+                      </span>
+                    {/each}
+                    {#each summary.instances as instance (instance.webContentsId)}
+                      {#if instance.state.error}
+                        <p class="mt-1 text-xs text-red-700">
+                          #{instance.webContentsId}
+                          {instance.state.error}
+                        </p>
+                      {/if}
+                    {/each}
+                    {#if plugin.desired.enabled && summary.hostCount > summary.instances.length}
+                      <span class="ml-2">等待上报</span>
+                    {/if}
+                  </div>
+                {/each}
+              </Accordion.Content>
+            </Accordion.Item>
           {/if}
-          <div
-            class="[all:initial]"
-            data-plugin-configuration
-            data-plugin-id={plugin.id}
-            {@attach configurationAttachment(plugin)}
-          ></div>
-        </div>
-      {/if}
+          <Accordion.Item value="configuration">
+            <Accordion.Trigger>配置</Accordion.Trigger>
+            <Accordion.Content>
+              {#if !plugin.configuration.declared}
+                <p class="text-center">此插件暂无配置项</p>
+              {:else if !plugin.desired.enabled && configuration?.kind === PluginConfigurationStateKind.Failed && configuration.stage === PluginConfigurationFailureStage.Unmount}
+                <div
+                  class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                >
+                  <p>
+                    {CONFIGURATION_STAGE_LABELS[
+                      PluginConfigurationFailureStage.Unmount
+                    ]}失败：{configuration.error}
+                  </p>
+                  <p class="mt-1 text-xs">
+                    插件已停用，但配置面板的清理未完成；其监听器或定时器可能仍在运行。
+                  </p>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    class="mt-2"
+                    onclick={() => void retryConfigurationCleanup(plugin)}
+                  >
+                    重试清理
+                  </Button>
+                </div>
+              {:else if !plugin.desired.enabled}
+                <p class="text-center">启用插件后可配置</p>
+              {:else}
+                <div class="space-y-2">
+                  {#if configuration?.kind === PluginConfigurationStateKind.Failed}
+                    <div
+                      class="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"
+                    >
+                      <p>
+                        {CONFIGURATION_STAGE_LABELS[
+                          configuration.stage ?? PluginConfigurationFailureStage.Import
+                        ]}失败：{configuration.error}
+                      </p>
+                      {#if configuration.retryable}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          class="mt-2"
+                          onclick={() => void retryConfiguration(plugin)}
+                        >
+                          重试配置
+                        </Button>
+                      {/if}
+                    </div>
+                  {:else if configurationBusy(configuration)}
+                    <p class="text-sm text-gray-600">{CONFIGURATION_LABELS[configuration!.kind]}</p>
+                  {/if}
+                  <div
+                    class="[all:initial]"
+                    data-plugin-configuration
+                    data-plugin-id={plugin.id}
+                    {@attach configurationAttachment(plugin)}
+                  ></div>
+                </div>
+              {/if}
+            </Accordion.Content>
+          </Accordion.Item>
+        </Accordion.Root>
+      </ScrollArea>
     </Dialog.Content>
   </Dialog.Root>
 {/snippet}
