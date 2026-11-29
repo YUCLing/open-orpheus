@@ -8,10 +8,13 @@
 
 - [行为准则](#行为准则)
 - [项目概览](#项目概览)
+- [相关文档](#相关文档)
 - [提交 Issue](#提交-issue)
 - [提交 Pull Request](#提交-pull-request)
-- [AI 辅助贡献](#ai-辅助贡献)
 - [开发环境搭建](#开发环境搭建)
+- [测试](#测试)
+- [本地打包](#本地打包)
+- [文档与翻译](#文档与翻译)
 
 ## 行为准则
 
@@ -23,113 +26,123 @@ Open Orpheus 是一个基于 Electron 打造的网易云音乐 Orpheus 浏览器
 
 ### 技术栈
 
-| 层级     | 技术                                                      |
-| -------- | --------------------------------------------------------- |
-| 应用壳   | Electron + Node                                           |
-| 原生模块 | Rust（napi-rs / WebAssembly），通过 Cargo workspace 管理  |
-| 渲染界面 | Svelte 5 + Tailwind CSS（`gui/`，包括设置页、右键菜单等） |
-| 构建工具 | Electron Forge + Vite                                     |
-| 包管理   | pnpm workspace                                            |
+| 层级     | 技术                                                                        |
+| -------- | --------------------------------------------------------------------------- |
+| 应用壳   | Electron + Node                                                             |
+| 原生模块 | Rust（napi-rs），`audio-effect` 编译为 WebAssembly，由 Cargo workspace 管理 |
+| 渲染界面 | SvelteKit + Svelte + Tailwind CSS（`gui/`，设置页、菜单、桌面歌词等）       |
+| 插件     | `packages/plugin-api`（由宿主生成的类型 SDK）+ 内置插件包（tsdown 打包）    |
+| 构建工具 | Electron Forge + Vite                                                       |
+| 测试     | Vitest（单元）、Playwright（E2E）、cargo nextest（Rust）                    |
+| 代码检查 | oxlint（type-aware）+ oxfmt；`gui/` 使用 ESLint + svelte-check              |
+| 包管理   | pnpm workspace                                                              |
 
 ### 目录结构
 
-```
+```text
 open-orpheus/
-├── src/                    # Electron 主进程 & preload
-│   ├── main.ts             # 应用入口，单实例锁，协议注册
-│   ├── preload.ts          # 渲染进程桥接入口
-│   ├── main/               # 主进程逻辑（窗口、IPC、网络、缓存……）
-│   │   ├── bridge/         # Bridge 主进程侧（IPC 注册与各窗口模块）
-│   │   ├── calls/          # IPC 命令处理器（winhelper、app 等）
-│   │   ├── packs/          # WebPack / SkinPack 加载器
-│   │   ├── menu.ts         # 右键菜单管理（Electron BrowserWindow）
-│   │   ├── orpheus.ts      # orpheus:// 自定义协议
-│   │   ├── window.ts       # BrowserWindow 管理
-│   │   └── ...             # 网络请求、加解密、下载、缓存、托盘等
-│   ├── preload/            # preload 暴露的 API（channel 桥接）
-│   │   ├── bridge.ts       # 类型化 Bridge 暴露（exposeApi）
-│   │   └── ...             # 播放控制、听歌识曲、云信 IM 桥接等
-│   ├── shared/             # 跨进程共享的代码（契约 / 类型 / 工具）
-│   │   ├── contracts/      # Bridge 契约（*-api.ts）
-│   │   ├── types/          # 跨进程共享类型
-│   │   └── ...             # CallDispatcher、通用工具函数
-│   └── worklets/           # AudioWorklet 处理器
-├── gui/                    # Svelte 前端（设置页、桌面歌词、右键菜单等）
+├── src/                        # Electron 主进程 & preload
+│   ├── main.ts                 # 应用入口：单实例锁、特权协议注册、窗口启动
+│   ├── preload.ts              # NCM 窗口 preload 入口（window.channel + 插件 realm）
+│   ├── main/                   # 主进程逻辑
+│   │   ├── bridge/             # 每个窗口的 hub / mount 装配（register.ts 仅服务 av3a 通道）
+│   │   ├── calls/              # window.channel 命令处理器（NCM 页面专用）
+│   │   ├── menu/               # 菜单：AppMenu + backend/（桌面窗口、Wayland 弹窗/层壳/覆盖层）+ surface/
+│   │   ├── network/            # 请求管线与拦截器
+│   │   ├── packs/              # WebPack / SkinPack 加载
+│   │   ├── playback/           # 播放控制器与各平台媒体会话适配（MPRIS / SMTC / Now Playing）
+│   │   ├── plugin/             # 插件管理、加载、目录与资源
+│   │   ├── lyrics/ audio/ av3a/ cache/ database/ skin/ windows/ util/
+│   │   └── ...                 # 协议、加解密、下载、托盘、更新、快捷键、设置等
+│   ├── preload/                # preload 侧
+│   │   ├── transports/         # IPC 与 main-world（window.__ooBridge）传输层
+│   │   ├── plugin/             # 插件 preload realm 与加载器
+│   │   ├── calls/ backends/ av3a/
+│   │   └── ...                 # 播放、听歌识曲、云信 IM、音效、channel
+│   ├── shared/                 # 跨进程共享
+│   │   ├── bridge/             # hub、port、link、路由、endpoint、client
+│   │   ├── contracts/          # Bridge 契约（*-api.ts）
+│   │   ├── plugin/             # realm、生命周期、配置
+│   │   ├── settings/ types/
+│   │   └── CallDispatcher.ts   # window.channel 的命令分发
+│   ├── windows/                # 各 GUI 窗口的 preload 入口
+│   ├── workers/                # Web Worker（AV3A 解码）
+│   └── worklets/               # AudioWorklet 处理器
+├── gui/                        # SvelteKit 前端，经 gui://frontend 加载
 │   └── src/
-│       ├── routes/         # 页面路由
-│       │   ├── (transparent)/ # 透明窗口路由（menu, desktop-lyrics, mini-player）
-│       │   └── ...         # 调试、打包管理、协议配置、桌面歌词设置等页面
-│       └── lib/            # 共享组件 & 工具
-│           └── ...         # Bridge Proxy、UI 组件、Svelte hooks 等
-├── modules/                # 原生模块（Rust + napi-rs，部分编译为 WebAssembly）
-│   ├── ui/                 # 系统字体枚举
-│   ├── database/           # SQLite 数据库绑定（含拼音排序）
-│   ├── window/             # 跨平台窗口工具（Linux 下深度集成 Wayland/X11 协议拦截、输入区域、光标捕获）
-│   ├── audio-effect/       # 音效处理（WebAssembly，供 AudioWorklet 使用）
-│   ├── av3a/               # AV3A（Audio Vivid）解码器
-│   ├── dbus/               # Linux D-Bus 集成（通用客户端、MPRIS 媒体会话、歌词服务）
-│   ├── nowplaying/         # macOS 媒体会话（MPNowPlayingInfoCenter）
-│   └── sys-win32/          # Windows 媒体会话（SMTC）与定时关机
-├── tools/                  # 构建工具（Forge、打包、构建脚本）
-│   ├── config/             # 频繁调整的配置数据（realm、打包元数据、Rust 工具链）
-│   ├── forge/              # Electron Forge 配置、Vite 插件、Maker 与 hooks
-│   ├── packaging/          # 各平台打包实现与模板/资源
-│   ├── registry/           # 插件 realm 类型与注册表扫描
-│   ├── scripts/            # 构建/发布 CLI 入口
-│   └── shared/             # 工具间共享的路径、进程、CLI、tsconfig 辅助
-├── __test__/               # 单元测试与 E2E 测试
-├── data/                   # 开发用运行时数据（资源、缓存、日志）
-└── patches/                # 依赖补丁
+│       ├── routes/             # 设置 SPA；(transparent)/ 下为菜单、桌面歌词、迷你播放器等
+│       └── lib/                # bridge 客户端、env、settings、组件库
+├── modules/                    # Rust 原生模块（napi-rs；audio-effect 编译为 WASM）
+│   └── database/ window/ ui/ av3a/ audio-effect/ dbus/ nowplaying/ sys-win32/
+├── packages/                   # workspace 包
+│   ├── plugin-api/             # 插件 SDK（类型 + client，构建产物不入库）
+│   └── plugin-builtin-*/       # 内置插件（example 为 git 子模块）
+├── tools/                      # 构建工具，布局见 tools/README.md
+│   └── config/ forge/ packaging/ registry/ scripts/ shared/
+├── __test__/                   # Vitest 单元测试 + Playwright E2E（__test__/e2e）
+├── assets/                     # 图标与截图
+├── docs/                       # 文档（zh 为主，en 镜像）
+├── data/                       # 开发运行时数据（package/、plugins/、logs/、userdata/…）
+└── patches/                    # 依赖补丁
 ```
 
 ### 架构鸟瞰
 
 ```mermaid
 flowchart TB
-    subgraph Electron
-        main[主进程 main.ts]
-        preload[preload.ts<br/>→ window.channel]
-        renderer[NCM Orpheus Web App<br/>orpheus://orpheus/...]
-        bridge_ct[Bridge 契约<br/>contracts/*-api.ts]
-        bridge_pl[Preload 侧<br/>exposeApi → _call / _on]
-        bridge_rr[Renderer 侧<br/>getBridge → typed Proxy]
-        gui_windows["GUI 窗口<br/>gui://frontend/...<br/>（菜单 / 设置 / 桌面歌词 / 迷你播放器）"]
+    subgraph R["Renderer"]
+        ncm["NCM Orpheus Web App<br/>orpheus://"]
+        gui["GUI 窗口<br/>gui://frontend"]
+        surface["window.__ooBridge"]
     end
 
-    subgraph Native["Rust 原生模块 (napi-rs)"]
-        db[数据库<br/>SQLite + 拼音排序]
-        win[跨平台窗口工具<br/>Linux: Wayland/X11 协议拦截<br/>输入区域 / 光标捕获]
-        fonts[系统字体枚举]
+    subgraph P["Preload"]
+        mwb["MainWorldBridge"]
+        ipc["IpcRendererBridge"]
+        plugin["插件 realm 加载器"]
     end
 
-    renderer -->|window.channel| preload
-    preload -->|ipcRenderer| main
-    bridge_ct -.->|类型约束| bridge_pl
-    bridge_ct -.->|类型约束| bridge_rr
-    bridge_pl -->|contextBridge| gui_windows
-    gui_windows -->|"api.pull() / api.events.*"| bridge_rr
-    bridge_rr -->|ipcRenderer.invoke| main
-    bridge_rr -->|ipcRenderer.on| main
-    main -->|napi 绑定| db
-    main -->|napi 绑定| win
-    main -->|napi 绑定| fonts
+    subgraph M["主进程"]
+        hub["Hub<br/>mounts + links"]
+        feat["窗口 / 菜单 / 网络 / Pack / 播放 / 插件 …"]
+    end
+
+    subgraph N["Rust 原生模块"]
+        native["napi-rs 模块 + audio-effect.wasm"]
+    end
+
+    ncm --> surface
+    gui --> surface
+    surface --> mwb --> ipc --> hub
+    hub --> feat --> native
+    plugin -.->|发布 main-world 路由| surface
 ```
 
-- **主进程**（`src/main/`）是控制中心：管理 BrowserWindow 生命周期、注册 `orpheus://` 协议、处理网络请求、分发 IPC 调用。
-- **主窗口 Preload**（`src/preload.ts`）暴露 `window.channel`，专供 NCM Orpheus Web 应用使用，基于 CallDispatcher 的命令分发模式。
-- **Bridge 框架**（契约在 `src/shared/contracts/`，主进程侧在 `src/main/bridge/`，preload 暴露在 `src/preload/bridge.ts`）是主进程与 GUI 窗口之间的类型化 RPC 层，分三层协作：
-  1. **契约层**（`src/shared/contracts/*-api.ts`）—— TypeScript 接口，定义每个窗口的完整 API 面（方法签名、事件签名、同步值），主进程和渲染进程共享同一份类型。
-  2. **Preload 侧**（`src/preload/bridge.ts` → `exposeApi(prefix, syncValues)`）—— 通过 `contextBridge` 暴露原始 `_call(channel, ...args)` 和 `_on(event, callback)` 原语，各窗口 preload（`src/windows/*.ts`）按需调用。
-  3. **Renderer 侧**（`gui/src/lib/bridge.ts` → `getBridge<T>(name)`）—— 用 Proxy 将属性访问自动映射为 channel 路径：`api.cache.getStats()` → `_call("cache.getStats")`，`api.events.lyricsUpdate(cb)` → `_on("lyricsUpdate", cb)`，提供完整的类型推导和 IDE 自动补全。
-  4. **Main 侧**（`src/main/bridge/register.ts` → `registerIpcHandlers(wc, prefix, handlers)`）—— 遍历 handler 对象树，自动为每个叶子函数注册 `ipc.handle()`；`events` 子树被排除（纯 push-from-main）。
-- **GUI 界面**（`gui/`）是一个 Svelte 单页应用，负责设置页、桌面歌词、右键菜单、迷你播放器等所有辅助界面，通过 `gui://` 协议加载。菜单以透明无边框 BrowserWindow 形式呈现（Wayland 下使用全屏覆盖层方案）。
-- **原生模块**（`modules/`）通过 napi-rs 为 Electron 主进程提供底层能力：SQLite 数据库（含中文拼音排序）、跨平台窗口工具（Linux 下深度集成 Wayland/X11 协议拦截、输入区域设置、窗口拖拽、光标捕获）、系统字体枚举、AV3A 音频解码，以及各平台系统集成（`dbus/` 通用 D-Bus 客户端 + MPRIS + 歌词服务、`nowplaying/`、`sys-win32/` Windows 媒体会话与定时关机）等；`audio-effect/` 则编译为 WebAssembly，供 `src/worklets/` 中的 AudioWorklet 使用。
+- **主进程**（`src/main/`）是控制中心：窗口生命周期、`orpheus://` 等特权协议、网络请求管线、Pack 加载、托盘与更新，以及为每个窗口装配 Bridge mount。
+- **Preload** 有两层传输：`IpcRendererBridge` 面向主进程，`MainWorldBridge` 面向渲染进程主世界并安装文档内唯一的 `window.__ooBridge`；插件的 preload realm 也在这里运行。
+- **Bridge**（`src/shared/bridge` + `src/main/bridge` + `src/preload/transports`）按窗口划 hub，用路由表把契约挂载暴露给渲染进程；契约在 `src/shared/contracts/`，GUI 侧通过 `getBridge<T>(route)` 消费。完整设计——帧格式、路由与链路、生命周期、错误码、安全模型——见[内部文档](./docs/zh/internal/bridge.md)，这里只做定位。
+- **GUI**（`gui/`）是 SvelteKit 单页应用，负责设置页、菜单、桌面歌词、迷你播放器、插件管理等所有辅助界面，由 Forge 打包后经 `gui://` 加载。
+- **原生模块与工作线程**：`modules/` 通过 napi-rs 提供 SQLite（含拼音排序）、窗口与 Wayland/X11 集成、字体枚举、AV3A 解码、各平台媒体会话；`audio-effect` 编译为 WASM 供 `src/worklets/` 的 AudioWorklet 使用，AV3A 解码还用到 `src/workers/` 的 Web Worker。
+- **插件**：`packages/plugin-api` 由宿主源码生成类型 SDK，插件按 realm（main / preload / plugin-manager）运行；构建时由 Vite 虚拟模块（`virtual:open-orpheus/registry/*`）生成 registry。
+
+> 两套通道别混用：`window.channel` + `CallDispatcher`（`src/main/calls/`、`src/preload/calls/`）是 NCM 页面自己的 API 面，服务于网易那套 Web 应用，不是本项目的扩展点——不要往里面加命令。`src/main/bridge/register.ts` 只用于 `av3a` 契约（NCM 窗口的 preload 直接 `ipcRenderer.invoke`）。新的宿主功能一律走 Bridge。
 
 ### 关键概念
 
-- **Pack 包**：网易的 `.ntpk` / `.pack` 资源格式，包含 HTML、JS、CSS、图片等 Orpheus 运行时资源。Open Orpheus 启动时自动从网易 CDN 下载，存放在 `{userData}/package/`。
-- **自定义协议**：项目注册了三个特权 scheme —— `orpheus://`（Web 应用本体）、`gui://`（Svelte 辅助 UI）、`audio://`（音频流），均支持 Fetch API 和 CORS。
-- **菜单渲染**：右键菜单使用 Electron BrowserWindow（无边框、透明、置顶）加载 `gui://frontend/menu` 路由。非 Wayland 环境使用定位弹窗；Wayland 下因协议限制，使用全屏透明覆盖层 + 光标捕获方案。
+- **Pack 包**：网易的 `.ntpk` / `.pack` 资源格式，包含 HTML、JS、CSS、图片等 Orpheus 运行时资源。首次启动时若缺失会自动从网易 CDN 下载；开发模式存放在 `data/package/`，打包后是 `{userData}/package/`。手动放置时注意 `package/package/` 的嵌套层级（见 [README](./README.md)）。
+- **特权协议**：`orpheus://`（Web 应用本体）、`gui://`（GUI 与皮肤资源）、`audio://`（音频流）、`assets://`（插件资源脚本），均支持 Fetch API 与 CORS。
+- **菜单**：由 `AppMenu` 驱动，按环境挑选后端——非 Wayland 使用透明无边框桌面窗口；Wayland 下优先原生弹窗，其次 layer-shell（协议版本 ≥ 4），最后退化为全屏覆盖层，surface 池化复用。
+- **播放会话**：`src/main/playback/` 统一控制器，按平台挂 MPRIS（Linux）、SMTC（Windows）、Now Playing（macOS）适配器。
+- **数据目录**：开发时是仓库下的 `data/`（可用 `OPEN_ORPHEUS_CUSTOM_DATA_DIR` 覆盖），打包后是 Electron 的 userData；日志在 `logs/` 子目录。
+
+## 相关文档
+
+- [内部桥接设计](./docs/zh/internal/bridge.md)
+- [插件开发](./docs/zh/PLUGIN_DEVELOPMENT.md)
+- [D-Bus 服务](./docs/zh/DBUS_SERVICES.md)
+- [Wayland 窗口规则](./docs/zh/WM_RULES.md)
+- [日志配置（英文）](./docs/en/LOGGING.md)
+- [构建工具布局](./tools/README.md)
 
 ## 提交 Issue
 
@@ -140,11 +153,11 @@ Issue 是反馈 Bug、提出功能建议或讨论项目方向的主要渠道。�
 请尽量提供以下信息：
 
 - **操作系统及版本**（如 Fedora 42、Windows 11）
-- **桌面环境** （如果是 Linux 操作系统）
+- **桌面环境**（如果是 Linux 操作系统）
 - **Open Orpheus 版本**
 - **复现步骤**：能稳定复现的最小步骤
 - **预期行为** vs **实际行为**
-- **相关日志或截图**（如有）
+- **相关日志或截图**（如有）。开发模式下日志在 `data/logs/`，打包后位于 `{userData}/logs/`。
 
 > 请勿在 issue 中包含任何账号、密码或个人隐私信息。
 
@@ -161,10 +174,30 @@ Issue 是反馈 Bug、提出功能建议或讨论项目方向的主要渠道。�
 ## 提交 Pull Request
 
 1. Fork 本仓库，并基于 `main` 分支创建你的分支（如 `feat/my-feature` 或 `fix/some-bug`）。
-2. 完成修改后，确保代码可以正常构建和运行。
+2. 完成修改后，确保代码可以正常构建和运行，并已通过下文的[提交前自检](#提交前自检)。
 3. 提交 PR 时请简要描述改动内容及动机。
 4. 如果你的 PR 关联了某个 issue，请在描述中用 `Closes #issue号` 关联。
 5. 等待 review。维护者与 review AI 都可能提出修改建议，请保持耐心。如果你认为某条建议有误，或是没有必要修改，欢迎直接提出反对意见并说明理由。
+
+### 提交前自检
+
+CI 跑的东西比 `pnpm lint` 多，下面这些命令建议都在本地过一遍：
+
+| 范围         | 命令                                                                   | 备注                                                              |
+| ------------ | ---------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| 全部 lint    | `pnpm lint`                                                            | `lint:oxlint` + `lint:gui`（ESLint + `svelte-check`）             |
+| 类型感知检查 | `pnpm lint:oxlint`                                                     | oxlint 开启了 `typeAware` / `typeCheck`，主代码的类型检查由它承担 |
+| 格式         | `pnpm format:check`                                                    | oxfmt（`pnpm format` 直接改写）                                   |
+| 插件类型     | `pnpm check:plugins`                                                   | 需要先执行 `pnpm build:plugin-api`                                |
+| Rust 格式    | `cargo fmt --all -- --check`                                           |                                                                   |
+| Rust lint    | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | CI 在 Linux / macOS / Windows 三个平台都跑                        |
+| 单元测试     | `pnpm test`                                                            | 见[测试](#测试)                                                   |
+
+### 代码风格
+
+- TypeScript / JavaScript：主体代码由 [Oxlint](https://oxc.rs) 检查、[Oxfmt](https://oxc.rs) 格式化（配置见 `.oxlintrc.json`、`.oxfmtrc.json`）；`gui/` 下的 SvelteKit 代码由 ESLint 与 `svelte-check` 检查（配置见 `gui/eslint.config.js`）。
+- Rust：遵循标准 `rustfmt` 风格，并确保 `clippy -D warnings` 通过。
+- 提交信息请使用英文，格式参考 [Conventional Commits](https://www.conventionalcommits.org/)。
 
 ### AI 辅助贡献
 
@@ -176,28 +209,46 @@ Issue 是反馈 Bug、提出功能建议或讨论项目方向的主要渠道。�
 
 ### 关于 Codecov
 
-本项目已为部分模块启用自动化测试（`pnpm test`，覆盖率报告见 `pnpm coverage`）。当前阶段 Codecov 的反馈仅供参考，不作硬性要求；不过如果你能为自己的改动补充测试用例，那自然是再好不过了！
-
-端到端测试由 Playwright 驱动真实的应用（`pnpm e2e`），在 CI 中于 Linux 的 Xvfb 环境下运行。运行前需要先构建原生模块（`pnpm build:modules`）；由于它会启动真实应用，首次运行还会从网易 CDN 下载 Web 资源包。
-
-### 代码风格
-
-- TypeScript / JavaScript：主体代码由 [Oxlint](https://oxc.rs) 检查、[Oxfmt](https://oxc.rs) 格式化（配置见 `.oxlintrc.json`、`.oxfmtrc.json`），`gui/` 下的 SvelteKit 代码由 ESLint 检查（配置见 `gui/eslint.config.js`）。提交前请确保没有 lint 错误（`pnpm lint`），并且确保代码已格式化（`pnpm format`）。
-- Rust：遵循标准 `rustfmt` 风格（`cargo fmt`）。
-- 提交信息格式建议参考 [Conventional Commits](https://www.conventionalcommits.org/)。
+单元测试、E2E 与 Rust 测试都会把测试结果上传到 Codecov；覆盖率只有单元测试与 Rust 测试提供，E2E 不上传覆盖率，所以新增的 E2E 用例不会计入覆盖率。当前阶段 Codecov 的反馈仅供参考（`informational`），不作合并门槛；不过如果你能为自己的改动补充单元测试，那自然是再好不过了。
 
 ## 开发环境搭建
 
-如果你要参与开发，需要先准备好 Node 和 Rust（推荐 Node v24、Rust 1.99）。另外，请确保已添加 WebAssembly 编译目标并安装 `wasm-bindgen-cli`：
+### 环境要求
+
+| 组件             | 要求                                       | 说明                                   |
+| ---------------- | ------------------------------------------ | -------------------------------------- |
+| Node.js          | 跟随 Electron 依赖                         | 见 `package.json` 的 `engines`         |
+| pnpm             | 由 `packageManager` 固定                   | 推荐用 corepack 自动切换               |
+| Rust             | 以 `tools/config/toolchain.ts` 为准        | CI 与打包流程都用这个版本              |
+| wasm-bindgen-cli | 必须与 `Cargo.toml` 中 `wasm-bindgen` 一致 | 版本不一致会让 `audio-effect` 构建失败 |
+| wasm32 目标      | `wasm32-unknown-unknown`                   | 构建 `audio-effect` 需要               |
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli
+# 版本取 Cargo.toml 里 wasm-bindgen 的值
+cargo install wasm-bindgen-cli --version <version>
 ```
 
-根项目这边的工作流和普通的 Electron Forge 项目差不多，不过 Open Orpheus 自己有一些原生模块，所以还得多做几步配置。
+> 升级 `Cargo.toml` 里的 `wasm-bindgen` 时，记得同步安装对应版本的 CLI（CI 会从 `Cargo.toml` 读取版本）。
 
 下面的步骤默认使用 `pnpm` 作为 Node 的包管理器，我们不建议使用其他包管理器。
+
+### 获取代码
+
+`packages/plugin-builtin-example-plugin` 是一个 git 子模块（独立仓库），必须一起拉取：
+
+```sh
+git clone --recurse-submodules https://github.com/YUCLing/open-orpheus.git
+cd open-orpheus
+```
+
+已经 clone 过的话，补一条：
+
+```sh
+git submodule update --init --recursive
+```
+
+> 缺少子模块时，`pnpm install --frozen-lockfile` 会因为 lockfile 与 workspace 包列表不一致而直接失败（`ERR_PNPM_OUTDATED_LOCKFILE`）。
 
 ### 安装依赖
 
@@ -207,15 +258,23 @@ cargo install wasm-bindgen-cli
 pnpm install
 ```
 
-### 构建模块
-
-`modules` 文件夹里有几个 Open Orpheus 运行所需的原生模块。
-
-在根目录执行：
+### 生成插件 API
 
 ```sh
-pnpm build:modules # 构建所有模块（会同时构建 Rust 和 Node 代码）
+pnpm build:plugin-api
 ```
+
+这一步从宿主源码生成 `packages/plugin-api/dist`（不入库）。插件的类型检查（`pnpm check:plugins`）与内置插件打包都依赖它；如果跳过，`pnpm start` 仍然能启动，但内置插件的配置脚本会带着解析不了的裸模块名，控制台出现 `UNRESOLVED_IMPORT` 警告。
+
+### 构建原生模块
+
+`modules/` 里是 Open Orpheus 运行所需的原生模块。在根目录执行：
+
+```sh
+pnpm build:modules
+```
+
+该命令逐个执行各模块的 `build` 脚本：napi-rs 原生模块（Rust 编译并生成绑定）与 `audio-effect` 的 WASM。`os` 字段不匹配当前平台的模块会被自动跳过，napi 构建串行执行以避免争抢交叉工具链缓存。
 
 ### 启动开发模式
 
@@ -223,4 +282,54 @@ pnpm build:modules # 构建所有模块（会同时构建 Rust 和 Node 代码�
 pnpm start
 ```
 
-这会以开发模式启动 Electron 应用，支持热重载（renderer 部分）。
+- `gui/` 走 Vite 热更新；主进程与 preload 的改动会重新构建，必要时重启应用。
+- 首次启动会因为缺少 Web 资源包而打开资源下载窗口，从网易 CDN 拉取（需要联网）。开发数据都在 `data/`（`data/package`、`data/plugins`、`data/logs` 等）。
+- 内置插件会在启动时自动构建（`build:plugins`），不需要手动执行。
+- 同一时间只允许一个实例：已有实例在运行时，新实例会直接退出。需要并行调试多个实例时，设置 `OPEN_ORPHEUS_IGNORE_SINGLE_INSTANCE=1`。
+
+## 测试
+
+### 单元测试
+
+```sh
+pnpm test          # Vitest
+pnpm coverage      # 带覆盖率
+```
+
+用例位于 `__test__/`，目录结构与 `src/` 对应。部分用例会加载原生模块，请先完成[构建原生模块](#构建原生模块)。
+
+### 端到端测试
+
+```sh
+pnpm e2e
+```
+
+Playwright 驱动真实应用，运行前会先用 Electron Forge 打包，因此需要先完成[生成插件 API](#生成插件-api)与[构建原生模块](#构建原生模块)。
+
+- Linux 上还需要 Electron 的系统依赖与虚拟显示：`pnpm exec playwright install-deps chromium`，并用 `xvfb-run` 运行（CI 即如此）。
+- 首次运行会下载网易安装包以取得所需资源。已有本地副本时可用 `OPEN_ORPHEUS_E2E_PACKAGE_FILE` 指向它；已有 `data/package` 时设置 `USE_DEV_DATA_PACKAGE=1` 可直接复用。
+
+### Rust 测试
+
+```sh
+cargo nextest run --workspace   # 需要 cargo-nextest
+# 或
+cargo test --workspace
+```
+
+CI 使用 `cargo llvm-cov nextest --workspace --locked --profile ci`，同时产出 JUnit 报告与覆盖率。
+
+## 本地打包
+
+- `pnpm package`：只打包应用目录；`pnpm make`：通过 Forge maker 生成各平台产物。
+- Linux 还可以直接产出安装包：`pnpm make:deb`、`pnpm make:rpm`、`pnpm make:deb-src`、`pnpm make:srpm`。
+- Flatpak 清单由 `node tools/scripts/build-flatpak-builder.ts` 生成，生成后 CI 会实际构建并 lint。除了 `flatpak` 与 `flatpak-builder`，脚本还会通过 `execFile` 调用 [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools) 提供的两个生成器，缺任何一个都会在生成阶段失败：
+  - `flatpak-node-generator`：`pip3 install --user <flatpak-builder-tools>/node`；
+  - `flatpak-cargo-generator`：用 poetry 运行该仓库的 `cargo/flatpak-cargo-generator.py`，并把入口放进 `PATH`（CI 的包装脚本见 `.github/workflows/test.yml` 的 Flatpak job）。
+- 版本号由维护者通过 Release workflow 统一提升，PR 里请不要改 `package.json` 的版本（`packages/plugin-api` 的版本必须与根项目一致）。
+
+## 文档与翻译
+
+- 中文文档是主版本（根目录 `README.md`、`CONTRIBUTING.md`、`docs/zh/`），英文在 `docs/en/` 的对应路径下镜像。
+- 改动中文文档时请同步英文；`CONTRIBUTING.md` 与 `docs/en/CONTRIBUTING.md` 必须成对更新。
+- 内部设计文档放在 `docs/zh/internal/`（如桥接设计），构建工具的目录约定见 `tools/README.md`。

@@ -8,10 +8,13 @@ First off, thank you for taking the time to contribute to Open Orpheus! Whether 
 
 - [Code of Conduct](#code-of-conduct)
 - [Project Overview](#project-overview)
+- [Related Documents](#related-documents)
 - [Submitting Issues](#submitting-issues)
 - [Submitting Pull Requests](#submitting-pull-requests)
-- [AI-Assisted Contributions](#ai-assisted-contributions)
 - [Development Setup](#development-setup)
+- [Testing](#testing)
+- [Packaging Locally](#packaging-locally)
+- [Documentation and Translations](#documentation-and-translations)
 
 ## Code of Conduct
 
@@ -23,113 +26,123 @@ Open Orpheus is an Electron-based host for Netease Cloud Music's Orpheus browser
 
 ### Tech Stack
 
-| Layer           | Technology                                                                |
-| --------------- | ------------------------------------------------------------------------- |
-| App Shell       | Electron + Node                                                           |
-| Native Modules  | Rust (napi-rs / WebAssembly), managed via Cargo workspace                 |
-| Renderer UI     | Svelte 5 + Tailwind CSS (`gui/`, including settings, context menus, etc.) |
-| Build Tools     | Electron Forge + Vite                                                     |
-| Package Manager | pnpm workspace                                                            |
+| Layer           | Technology                                                                           |
+| --------------- | ------------------------------------------------------------------------------------ |
+| App Shell       | Electron + Node                                                                      |
+| Native Modules  | Rust (napi-rs); `audio-effect` compiles to WebAssembly, managed by a Cargo workspace |
+| Renderer UI     | SvelteKit + Svelte + Tailwind CSS (`gui/`: settings, menus, desktop lyrics, …)       |
+| Plugins         | `packages/plugin-api` (type SDK generated from the host) + built-in plugin packages  |
+| Build Tools     | Electron Forge + Vite                                                                |
+| Tests           | Vitest (unit), Playwright (E2E), cargo nextest (Rust)                                |
+| Lint / Format   | oxlint (type-aware) + oxfmt; ESLint + svelte-check for `gui/`                        |
+| Package Manager | pnpm workspace                                                                       |
 
 ### Directory Structure
 
-```
+```text
 open-orpheus/
-├── src/                    # Electron main process & preload
-│   ├── main.ts             # App entry point, single-instance lock, protocol registration
-│   ├── preload.ts          # Renderer bridge entry
-│   ├── main/               # Main process logic (window, IPC, networking, cache...)
-│   │   ├── bridge/         # Bridge main-process side (IPC registration & window modules)
-│   │   ├── calls/          # IPC command handlers (winhelper, app, etc.)
-│   │   ├── packs/          # WebPack / SkinPack loaders
-│   │   ├── menu.ts         # Context menu management (Electron BrowserWindow)
-│   │   ├── orpheus.ts      # orpheus:// custom protocol
-│   │   ├── window.ts       # BrowserWindow management
-│   │   └── ...             # Networking, crypto, download, cache, tray, etc.
-│   ├── preload/            # Preload-exposed APIs (channel bridge)
-│   │   ├── bridge.ts       # Typed bridge exposure (exposeApi)
-│   │   └── ...             # Playback control, music recognition, IM bridge, etc.
-│   ├── shared/             # Code shared across processes (contracts, types, utilities)
-│   │   ├── contracts/      # Bridge contracts (*-api.ts)
-│   │   ├── types/          # Cross-process shared types
-│   │   └── ...             # CallDispatcher, common utilities
-│   └── worklets/           # AudioWorklet processors
-├── gui/                    # Svelte frontend (settings, desktop lyrics, context menus, etc.)
+├── src/                        # Electron main process & preload
+│   ├── main.ts                 # App entry: single-instance lock, privileged schemes, window bootstrap
+│   ├── preload.ts              # NCM window preload entry (window.channel + plugin realm)
+│   ├── main/                   # Main-process logic
+│   │   ├── bridge/             # Per-window hub / mount wiring (register.ts only serves the av3a channel)
+│   │   ├── calls/              # window.channel command handlers (NCM pages only)
+│   │   ├── menu/               # Menus: AppMenu + backend/ (desktop window, Wayland popup/layer-shell/overlay) + surface/
+│   │   ├── network/            # Request pipeline and interceptors
+│   │   ├── packs/              # WebPack / SkinPack loaders
+│   │   ├── playback/           # Playback controller and platform media-session adapters (MPRIS / SMTC / Now Playing)
+│   │   ├── plugin/             # Plugin manager, loader, catalog and assets
+│   │   ├── lyrics/ audio/ av3a/ cache/ database/ skin/ windows/ util/
+│   │   └── ...                 # Protocols, crypto, download, tray, updates, shortcuts, settings, …
+│   ├── preload/                # Preload-side code
+│   │   ├── transports/         # IPC and main-world (window.__ooBridge) transports
+│   │   ├── plugin/             # Plugin preload realm and loader
+│   │   ├── calls/ backends/ av3a/
+│   │   └── ...                 # Playback, music recognition, Yunxin IM, audio effects, channel
+│   ├── shared/                 # Cross-process code
+│   │   ├── bridge/             # Hub, ports, links, routes, endpoint, client
+│   │   ├── contracts/          # Bridge contracts (*-api.ts)
+│   │   ├── plugin/             # Realms, lifecycle, configuration
+│   │   ├── settings/ types/
+│   │   └── CallDispatcher.ts   # Command dispatch behind window.channel
+│   ├── windows/                # Per-window preload entry points
+│   ├── workers/                # Web Worker (AV3A decoding)
+│   └── worklets/               # AudioWorklet processors
+├── gui/                        # SvelteKit frontend, served over gui://frontend
 │   └── src/
-│       ├── routes/         # Page routes
-│       │   ├── (transparent)/ # Transparent window routes (menu, desktop-lyrics, mini-player)
-│       │   └── ...         # Debug, package management, protocol config, desktop lyrics settings, etc.
-│       └── lib/            # Shared components & utilities
-│           └── ...         # Bridge Proxy, UI components, Svelte hooks, etc.
-├── modules/                # Native modules (Rust + napi-rs, some compiled to WebAssembly)
-│   ├── ui/                 # System font enumeration
-│   ├── database/           # SQLite database bindings (with pinyin collation)
-│   ├── window/             # Cross-platform window utilities (deep Linux integration: Wayland/X11 protocol interception, input regions, cursor capture)
-│   ├── audio-effect/       # Audio effect processing (WebAssembly, used by AudioWorklet)
-│   ├── av3a/               # AV3A (Audio Vivid) decoder
-│   ├── dbus/               # Linux D-Bus integration (generic client, MPRIS media session, lyrics service)
-│   ├── nowplaying/         # macOS media session (MPNowPlayingInfoCenter)
-│   └── sys-win32/          # Windows media session (SMTC) and scheduled power-off
-├── tools/                  # Build tooling (Forge, packaging, scripts)
-│   ├── config/             # Frequently edited config data (realms, packaging metadata, Rust toolchain)
-│   ├── forge/              # Electron Forge config, Vite plugins, makers, and hooks
-│   ├── packaging/          # Per-platform packaging implementations and templates/resources
-│   ├── registry/           # Plugin realm types and registry scanning
-│   ├── scripts/            # Build/release CLI entry points
-│   └── shared/             # Shared path, process, CLI, and tsconfig helpers
-├── __test__/               # Unit tests and E2E tests
-├── data/                   # Development runtime data (resources, cache, logs)
-└── patches/                # Dependency patches
+│       ├── routes/             # Settings SPA; (transparent)/ holds menus, desktop lyrics, mini player, …
+│       └── lib/                # Bridge client, env, settings, component library
+├── modules/                    # Rust native modules (napi-rs; audio-effect compiles to WASM)
+│   └── database/ window/ ui/ av3a/ audio-effect/ dbus/ nowplaying/ sys-win32/
+├── packages/                   # Workspace packages
+│   ├── plugin-api/             # Plugin SDK (types + client; build output is not committed)
+│   └── plugin-builtin-*/       # Built-in plugins (example is a git submodule)
+├── tools/                      # Build tooling; see tools/README.md for the layout
+│   └── config/ forge/ packaging/ registry/ scripts/ shared/
+├── __test__/                   # Vitest unit tests + Playwright E2E (__test__/e2e)
+├── assets/                     # Icons and screenshots
+├── docs/                       # Documentation (zh is primary, en mirrors it)
+├── data/                       # Development runtime data (package/, plugins/, logs/, userdata/, …)
+└── patches/                    # Dependency patches
 ```
 
 ### Architecture Overview
 
 ```mermaid
 flowchart TB
-    subgraph Electron
-        main[Main Process main.ts]
-        preload[preload.ts<br/>→ window.channel]
-        renderer[NCM Orpheus Web App<br/>orpheus://orpheus/...]
-        bridge_ct[Bridge Contracts<br/>contracts/*-api.ts]
-        bridge_pl[Preload Side<br/>exposeApi → _call / _on]
-        bridge_rr[Renderer Side<br/>getBridge → typed Proxy]
-        gui_windows["GUI Windows<br/>gui://frontend/...<br/>(menu / settings / desktop lyrics / mini player)"]
+    subgraph R["Renderer"]
+        ncm["NCM Orpheus Web App<br/>orpheus://"]
+        gui["GUI windows<br/>gui://frontend"]
+        surface["window.__ooBridge"]
     end
 
-    subgraph Native["Rust Native Modules (napi-rs)"]
-        db[Database<br/>SQLite + pinyin collation]
-        win[Cross-platform Window Utils<br/>Linux: Wayland/X11 interception<br/>input regions / cursor capture]
-        fonts[System Font Enumeration]
+    subgraph P["Preload"]
+        mwb["MainWorldBridge"]
+        ipc["IpcRendererBridge"]
+        plugin["Plugin realm loader"]
     end
 
-    renderer -->|window.channel| preload
-    preload -->|ipcRenderer| main
-    bridge_ct -.->|type constraint| bridge_pl
-    bridge_ct -.->|type constraint| bridge_rr
-    bridge_pl -->|contextBridge| gui_windows
-    gui_windows -->|"api.pull() / api.events.*"| bridge_rr
-    bridge_rr -->|ipcRenderer.invoke| main
-    bridge_rr -->|ipcRenderer.on| main
-    main -->|napi binding| db
-    main -->|napi binding| win
-    main -->|napi binding| fonts
+    subgraph M["Main process"]
+        hub["Hub<br/>mounts + links"]
+        feat["Windows / menus / network / packs / playback / plugins …"]
+    end
+
+    subgraph N["Rust native modules"]
+        native["napi-rs addons + audio-effect.wasm"]
+    end
+
+    ncm --> surface
+    gui --> surface
+    surface --> mwb --> ipc --> hub
+    hub --> feat --> native
+    plugin -.->|publishes main-world routes| surface
 ```
 
-- **Main Process** (`src/main/`) is the control center: manages BrowserWindow lifecycle, registers the `orpheus://` protocol, handles network requests, and dispatches IPC calls.
-- **Main Window Preload** (`src/preload.ts`) exposes `window.channel`, exclusively for the NCM Orpheus web app, using a CallDispatcher-based command dispatch pattern.
-- **Bridge Framework** (contracts in `src/shared/contracts/`, main side in `src/main/bridge/`, preload exposure in `src/preload/bridge.ts`) is the typed RPC layer between the main process and GUI windows, with four cooperating layers:
-  1. **Contract Layer** (`src/shared/contracts/*-api.ts`) — TypeScript interfaces defining each window's full API surface (method signatures, event signatures, sync values), shared between main and renderer for type safety.
-  2. **Preload Side** (`src/preload/bridge.ts` → `exposeApi(prefix, syncValues)`) — exposes raw `_call(channel, ...args)` and `_on(event, callback)` primitives via `contextBridge`; each window's preload (`src/windows/*.ts`) calls it as needed.
-  3. **Renderer Side** (`gui/src/lib/bridge.ts` → `getBridge<T>(name)`) — uses a Proxy to map property access to channel paths: `api.cache.getStats()` → `_call("cache.getStats")`, `api.events.lyricsUpdate(cb)` → `_on("lyricsUpdate", cb)`, providing full type inference and IDE autocompletion.
-  4. **Main Side** (`src/main/bridge/register.ts` → `registerIpcHandlers(wc, prefix, handlers)`) — walks the handler object tree, automatically registering `ipc.handle()` for each leaf function; the `events` subtree is excluded (push-from-main only).
-- **GUI** (`gui/`) is a Svelte SPA responsible for settings, desktop lyrics, context menus, mini player, and all auxiliary UI, loaded via the `gui://` protocol. Menus are rendered as transparent frameless BrowserWindows (using a fullscreen overlay approach on Wayland due to protocol limitations).
-- **Native Modules** (`modules/`) provide low-level capabilities to the Electron main process via napi-rs: SQLite database (with Chinese pinyin collation), cross-platform window utilities (deep Linux integration for Wayland/X11 protocol interception, input region control, window dragging, cursor capture), system font enumeration, AV3A audio decoding, and per-platform system integrations (`dbus/` generic D-Bus client + MPRIS + lyrics service, `nowplaying/`, `sys-win32/` Windows media session and scheduled power-off); `audio-effect/` is compiled to WebAssembly and consumed by the AudioWorklet in `src/worklets/`.
+- **Main process** (`src/main/`) is the control center: window lifecycle, privileged schemes such as `orpheus://`, the request pipeline, pack loading, tray and updates, and the per-window bridge mounts.
+- **Preload** carries two transports: `IpcRendererBridge` towards the main process and `MainWorldBridge` towards the renderer's main world, which installs the document's single `window.__ooBridge`; plugin preload realms run here too.
+- **Bridge** (`src/shared/bridge` + `src/main/bridge` + `src/preload/transports`) gives each window its own hub and exposes contracts to the renderer through a route table. Contracts live in `src/shared/contracts/`, and the GUI consumes them via `getBridge<T>(route)`. The full design — frames, routing and links, lifecycle, error codes, security model — is in the [internal document](./internal/bridge.md); this section only tells you where things live.
+- **GUI** (`gui/`) is a SvelteKit SPA covering settings, menus, desktop lyrics, the mini player, plugin management and the rest of the auxiliary UI; Forge bundles it and it is loaded over `gui://`.
+- **Native modules and workers**: `modules/` provides SQLite (with pinyin collation), window and Wayland/X11 integration, font enumeration, AV3A decoding and per-platform media sessions through napi-rs; `audio-effect` compiles to WASM for the AudioWorklet in `src/worklets/`, and AV3A decoding also runs in a Web Worker under `src/workers/`.
+- **Plugins**: `packages/plugin-api` generates the type SDK from the host sources, plugins run per realm (main / preload / plugin-manager), and the registry is generated at build time by Vite virtual modules (`virtual:open-orpheus/registry/*`).
+
+> Don't mix the two: `window.channel` + `CallDispatcher` (`src/main/calls/`, `src/preload/calls/`) is the API surface of Netease's own web app, not an extension point of this project — don't add commands to it. `src/main/bridge/register.ts` is only used for the `av3a` contract (the NCM window's preload invokes it directly over `ipcRenderer.invoke`). New host features always belong on the bridge.
 
 ### Key Concepts
 
-- **Pack Files**: Netease's `.ntpk` / `.pack` resource format, containing HTML, JS, CSS, images, and other Orpheus runtime assets. Open Orpheus automatically downloads them from Netease's CDN on first launch and stores them in `{userData}/package/`.
-- **Custom Protocols**: The project registers three privileged schemes — `orpheus://` (the web app itself), `gui://` (Svelte auxiliary UI), and `audio://` (audio streaming) — all supporting Fetch API and CORS.
-- **Menu Rendering**: Context menus use Electron BrowserWindows (frameless, transparent, always-on-top) loading the `gui://frontend/menu` route. On non-Wayland environments, a positioned popup window is used; on Wayland, a fullscreen transparent overlay with cursor capture is used due to protocol constraints.
+- **Pack files**: Netease's `.ntpk` / `.pack` resource format, containing HTML, JS, CSS, images and other Orpheus runtime assets. If they are missing, the first launch downloads them from Netease's CDN; development keeps them in `data/package/`, packaged builds in `{userData}/package/`. When placing them by hand, mind the nested `package/package/` layout (see the [README](./README.md)).
+- **Privileged schemes**: `orpheus://` (the web app itself), `gui://` (GUI and skin assets), `audio://` (audio streams) and `assets://` (plugin asset scripts), all with Fetch API and CORS support.
+- **Menus**: driven by `AppMenu`, which picks a backend from the environment — a transparent frameless desktop window outside Wayland; on Wayland, a native popup first, then layer-shell (protocol version ≥ 4), then a fullscreen overlay as the last resort. Surfaces are pooled and reused.
+- **Media sessions**: `src/main/playback/` holds the shared controller, with MPRIS (Linux), SMTC (Windows) and Now Playing (macOS) adapters attached per platform.
+- **Data directory**: `data/` inside the repository during development (override with `OPEN_ORPHEUS_CUSTOM_DATA_DIR`), and Electron's userData once packaged; logs live in its `logs/` subdirectory.
+
+## Related Documents
+
+- [Bridge internals](./internal/bridge.md)
+- [Plugin development](./PLUGIN_DEVELOPMENT.md)
+- [D-Bus services](./DBUS_SERVICES.md)
+- [Wayland window rules](../zh/WM_RULES.md) (Chinese only)
+- [Logging configuration](./LOGGING.md)
+- [Build tooling layout](../../tools/README.md)
 
 ## Submitting Issues
 
@@ -144,7 +157,7 @@ Please include as much of the following as possible:
 - **Open Orpheus version**
 - **Steps to reproduce** — the minimal steps that reliably trigger the issue
 - **Expected behavior** vs **actual behavior**
-- **Relevant logs or screenshots** (if applicable)
+- **Relevant logs or screenshots** (if applicable). In development logs are under `data/logs/`; packaged builds use `{userData}/logs/`.
 
 > Do not include account credentials or any private information in issues.
 
@@ -161,10 +174,30 @@ Note that the core goal of this project is **interoperability**. Features intend
 ## Submitting Pull Requests
 
 1. Fork the repository and create your branch from `main` (e.g. `feat/my-feature` or `fix/some-bug`).
-2. Make your changes and verify the project builds and runs correctly.
+2. Make your changes, verify the project builds and runs, and pass the [pre-submit checklist](#pre-submit-checklist).
 3. Write a clear PR description explaining what you changed and why.
 4. If your PR addresses an issue, reference it with `Closes #issue-number` in the description.
 5. Submit and wait for review. Both maintainers and the review AI may request changes — please be patient. If you believe a suggestion is wrong or unnecessary, feel free to push back and explain your reasoning.
+
+### Pre-submit Checklist
+
+CI runs more than `pnpm lint`, so it is worth running all of these locally:
+
+| Scope           | Command                                                                | Notes                                                                        |
+| --------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| All lint        | `pnpm lint`                                                            | `lint:oxlint` + `lint:gui` (ESLint + `svelte-check`)                         |
+| Type-aware lint | `pnpm lint:oxlint`                                                     | oxlint runs with `typeAware` / `typeCheck`; it type-checks the main codebase |
+| Formatting      | `pnpm format:check`                                                    | oxfmt; `pnpm format` rewrites files                                          |
+| Plugin types    | `pnpm check:plugins`                                                   | requires `pnpm build:plugin-api` first                                       |
+| Rust formatting | `cargo fmt --all -- --check`                                           |                                                                              |
+| Rust lint       | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | CI runs this on Linux, macOS and Windows                                     |
+| Unit tests      | `pnpm test`                                                            | see [Testing](#testing)                                                      |
+
+### Code Style
+
+- TypeScript / JavaScript: The main codebase is linted with [Oxlint](https://oxc.rs) and formatted with [Oxfmt](https://oxc.rs) (config: `.oxlintrc.json`, `.oxfmtrc.json`), while the SvelteKit code under `gui/` is checked with ESLint and `svelte-check` (config: `gui/eslint.config.js`).
+- Rust: Follow standard `rustfmt` style and keep `clippy -D warnings` clean.
+- Commit messages should be in English. The [Conventional Commits](https://www.conventionalcommits.org/) format is recommended.
 
 ### AI-Assisted Contributions
 
@@ -176,28 +209,46 @@ See the [AI-Assisted Contribution Policy](./AI_POLICY.md) for the full standard,
 
 ### Codecov
 
-Automated tests currently cover part of the project (`pnpm test`, with a coverage report via `pnpm coverage`). At this stage Codecov feedback is for reference only and is not enforced — but adding test cases for your changes is always appreciated!
-
-End-to-end tests drive the real application through Playwright (`pnpm e2e`) and run on Linux under Xvfb in CI. Build the native modules first (`pnpm build:modules`); since they launch the real app, the first run also downloads the web pack from NetEase's CDN.
-
-### Code Style
-
-- TypeScript / JavaScript: The main codebase is linted with [Oxlint](https://oxc.rs) and formatted with [Oxfmt](https://oxc.rs) (config: `.oxlintrc.json`, `.oxfmtrc.json`), while the SvelteKit code under `gui/` is linted with ESLint (config: `gui/eslint.config.js`). Make sure there are no lint errors before submitting (`pnpm lint`), and that your code is formatted (`pnpm format`).
-- Rust: Follow standard `rustfmt` style (`cargo fmt`).
-- Commit messages should be in English. The [Conventional Commits](https://www.conventionalcommits.org/) format is recommended.
+Unit tests, E2E and Rust tests all upload their test results to Codecov; coverage comes from the unit and Rust suites only — the E2E job uploads no coverage, so new E2E cases do not count towards it. At this stage the feedback is `informational` only and does not gate a merge — but adding unit tests for your changes is always appreciated!
 
 ## Development Setup
 
-You will need Node and Rust to work with this project (Node v24 and Rust 1.99 are recommended). Also, make sure to add the WebAssembly compilation target and install `wasm-bindgen-cli`:
+### Requirements
+
+| Component        | Requirement                               | Notes                                                |
+| ---------------- | ----------------------------------------- | ---------------------------------------------------- |
+| Node.js          | follows the Electron dependency           | see `engines` in `package.json`                      |
+| pnpm             | pinned by `packageManager`                | corepack is recommended so it switches automatically |
+| Rust             | whatever `tools/config/toolchain.ts` pins | CI and packaging both use that version               |
+| wasm-bindgen-cli | must match `wasm-bindgen` in `Cargo.toml` | a mismatch breaks the `audio-effect` build           |
+| wasm32 target    | `wasm32-unknown-unknown`                  | required to build `audio-effect`                     |
 
 ```sh
 rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli
+# take the version from wasm-bindgen in Cargo.toml
+cargo install wasm-bindgen-cli --version <version>
 ```
 
-For the root project, everything works just like any other Electron Forge project, but Open Orpheus has some native modules of its own, which require a few extra setup steps.
+> When you bump `wasm-bindgen` in `Cargo.toml`, install the matching CLI version (CI reads the version from `Cargo.toml`).
 
 In the following steps, `pnpm` will be used as Node's package manager. Other package managers are not recommended.
+
+### Getting the Code
+
+`packages/plugin-builtin-example-plugin` is a git submodule (a separate repository) and has to be cloned too:
+
+```sh
+git clone --recurse-submodules https://github.com/YUCLing/open-orpheus.git
+cd open-orpheus
+```
+
+If you already cloned the repository:
+
+```sh
+git submodule update --init --recursive
+```
+
+> Without the submodule, `pnpm install --frozen-lockfile` fails outright because the lockfile no longer matches the workspace package list (`ERR_PNPM_OUTDATED_LOCKFILE`).
 
 ### Install Dependencies
 
@@ -207,15 +258,23 @@ Run this once at the root — pnpm workspaces will install dependencies for all 
 pnpm install
 ```
 
-### Build Modules
-
-Inside `modules` folder, there are a few native modules that Open Orpheus requires to run.
-
-Run from the root directory:
+### Build the Plugin API
 
 ```sh
-pnpm build:modules # Build all modules (will build both Rust and Node code)
+pnpm build:plugin-api
 ```
+
+This generates `packages/plugin-api/dist` from the host sources (the output is not committed). Plugin type-checking (`pnpm check:plugins`) and built-in plugin bundling both depend on it. If you skip this, `pnpm start` still launches, but the built-in plugins' configuration scripts are bundled with an unresolvable bare specifier and you get an `UNRESOLVED_IMPORT` warning.
+
+### Build Native Modules
+
+Inside `modules` folder, there are a few native modules that Open Orpheus requires to run. Run from the root directory:
+
+```sh
+pnpm build:modules
+```
+
+This runs each module's `build` script: the napi-rs addons (Rust compilation plus binding generation) and the `audio-effect` WASM. Modules whose `os` field does not match the current platform are skipped, and napi builds run one at a time so they do not contend for the cross toolchain cache.
 
 ### Start Development Mode
 
@@ -223,4 +282,54 @@ pnpm build:modules # Build all modules (will build both Rust and Node code)
 pnpm start
 ```
 
-This launches the Electron app in development mode with hot reload for the renderer.
+- `gui/` gets Vite HMR; main-process and preload changes are rebuilt and may require an app restart.
+- The first launch finds no web pack and opens the package-download window to fetch it from Netease's CDN (network required). Development data lives in `data/` (`data/package`, `data/plugins`, `data/logs`, …).
+- Built-in plugins are built automatically on startup (`build:plugins`); no manual step is needed.
+- Only one instance can run at a time: if an instance is already running, a new one exits immediately. Set `OPEN_ORPHEUS_IGNORE_SINGLE_INSTANCE=1` when you need several at once.
+
+## Testing
+
+### Unit Tests
+
+```sh
+pnpm test          # Vitest
+pnpm coverage      # with coverage
+```
+
+Specs live in `__test__/` and mirror the layout of `src/`. Some of them load the native modules, so [build the native modules](#build-native-modules) first.
+
+### End-to-end Tests
+
+```sh
+pnpm e2e
+```
+
+Playwright drives the real application, packaging it with Electron Forge first — so [build the plugin API](#build-the-plugin-api) and [build the native modules](#build-native-modules) beforehand.
+
+- On Linux you also need Electron's system libraries and a virtual display: `pnpm exec playwright install-deps chromium`, then run it under `xvfb-run` (as CI does).
+- The first run downloads Netease's installer to obtain the required resources. Point `OPEN_ORPHEUS_E2E_PACKAGE_FILE` at an existing copy, or set `USE_DEV_DATA_PACKAGE=1` to reuse `data/package`.
+
+### Rust Tests
+
+```sh
+cargo nextest run --workspace   # requires cargo-nextest
+# or
+cargo test --workspace
+```
+
+CI runs `cargo llvm-cov nextest --workspace --locked --profile ci`, which produces both the JUnit report and coverage.
+
+## Packaging Locally
+
+- `pnpm package` only packages the app directory; `pnpm make` produces installers through the Forge makers.
+- On Linux you can also build packages directly: `pnpm make:deb`, `pnpm make:rpm`, `pnpm make:deb-src`, `pnpm make:srpm`.
+- The Flatpak manifest is generated by `node tools/scripts/build-flatpak-builder.ts`, and CI builds and lints it for real. Besides `flatpak` and `flatpak-builder`, the script `execFile`s two generators from [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools) and fails at the generation step if either is missing:
+  - `flatpak-node-generator`: `pip3 install --user <flatpak-builder-tools>/node`;
+  - `flatpak-cargo-generator`: run the repository's `cargo/flatpak-cargo-generator.py` with poetry and put an entry point on `PATH` (CI's wrapper is in the Flatpak job in `.github/workflows/test.yml`).
+- Maintainers bump versions through the Release workflow, so please don't change the version in `package.json` in a PR (`packages/plugin-api` must always match the root project version).
+
+## Documentation and Translations
+
+- Chinese is the primary language (root `README.md`, `CONTRIBUTING.md`, `docs/zh/`), and English mirrors it under the same paths in `docs/en/`.
+- When you change a Chinese document, update the English one too; `CONTRIBUTING.md` and `docs/en/CONTRIBUTING.md` must always change together.
+- Internal design documents live in `docs/zh/internal/` (e.g. the bridge design), and the build tooling conventions are documented in `tools/README.md`.
