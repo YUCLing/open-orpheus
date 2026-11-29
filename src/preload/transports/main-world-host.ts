@@ -13,7 +13,6 @@ import { createHub, type HubImpl } from "@shared/bridge/hub";
 import type { Realm } from "@shared/bridge/realm";
 import type { PluginMainWorldHost } from "@shared/plugin/realms/preload/index";
 
-import { IpcRendererBridge } from "./ipc-renderer-bridge";
 import { MainWorldBridge } from "./main-world-bridge";
 
 const EXISTS_MESSAGE = "Cannot bind an API on top of an existing property on the window object";
@@ -30,10 +29,12 @@ export function createMainWorldHost(hub?: HubImpl<Realm>): MainWorldHost {
   const ensureHub = (): HubImpl<Realm> => {
     if (currentHub) return currentHub;
 
+    // A lazily-created host serves this preload's mounts only. Windows that
+    // need main-process routes pass their existing hub (with its IPC port);
+    // the main player has no such port, so linking one would silently drop
+    // requests instead of returning NoRoute.
     const created = createHub<Realm>();
-    const main = created.attach(new IpcRendererBridge());
-    const world = created.attach(new MainWorldBridge());
-    created.bridge(world, main, { routes: { "**": "$1" } });
+    created.attach(new MainWorldBridge());
     currentHub = created;
     return created;
   };

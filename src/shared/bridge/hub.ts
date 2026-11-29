@@ -308,7 +308,9 @@ export class HubImpl<Meta = unknown> {
       route,
       emit: this.createEmitter(route) as Mount<T>["emit"],
       dispose: () => {
-        if (this.mounts.get(route) === record) this.mounts.delete(route);
+        // A stale handle from a replaced mount must not clean up the new one.
+        if (this.mounts.get(route) !== record) return;
+        this.mounts.delete(route);
         this.dropSubscriptions(route);
       },
     };
@@ -880,6 +882,11 @@ export class HubImpl<Meta = unknown> {
     args: unknown[],
     options?: ConnectOptions
   ): Promise<unknown> {
+    if (this.closed || record.closed) {
+      return Promise.reject(
+        new BridgeError("BridgeClosed", `Port "${record.id}" is no longer available`)
+      );
+    }
     return new Promise((resolve, reject) => {
       const id = ++record.nextId;
       const timer =
@@ -907,6 +914,12 @@ export class HubImpl<Meta = unknown> {
     callback: (...args: unknown[]) => void,
     onError?: (error: BridgeError) => void
   ): () => void {
+    if (this.closed || record.closed) {
+      const error = new BridgeError("BridgeClosed", `Port "${record.id}" is no longer available`);
+      if (onError) queueMicrotask(() => onError(error));
+      else LOGGER.warn({ err: error }, "Bridge subscription failed");
+      return () => {};
+    }
     const id = ++record.nextId;
     record.outboundSubscriptions.set(id, { route, callback, onError });
     this.send(record, { t: "sub", id, route, chain: [record.id] });

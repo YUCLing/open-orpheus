@@ -90,6 +90,48 @@ describe("hub safety", () => {
     expect(server.sent).toContainEqual(expect.objectContaining({ t: "cancel", id: 2 }));
   });
 
+  it("rejects calls made through a port or hub that is already closed", async () => {
+    const hub = createHub();
+    const bridge = new FakeBridge("peer");
+    const port = hub.attach(bridge);
+    const endpoint = hub.connect<DemoContract>(port, "remote");
+
+    port.dispose();
+    await expect(endpoint.echo("x")).rejects.toMatchObject({ code: "BridgeClosed" });
+
+    const secondHub = createHub();
+    const secondPort = secondHub.attach(new FakeBridge("second-peer"));
+    const secondEndpoint = secondHub.connect<DemoContract>(secondPort, "remote");
+    secondHub.dispose();
+    await expect(secondEndpoint.echo("x")).rejects.toMatchObject({ code: "BridgeClosed" });
+  });
+
+  it("does not let a stale mount handle remove a replacement mount's subscriptions", () => {
+    const hub = createHub();
+    const first = hub.mount<DemoContract>("demo", {
+      echo: async (_ctx: unknown, value: string) => value,
+      slow: () => new Promise<void>(() => {}),
+    } as never);
+    first.dispose();
+
+    const second = hub.mount<DemoContract>("demo", {
+      echo: async (_ctx: unknown, value: string) => `new:${value}`,
+      slow: () => new Promise<void>(() => {}),
+    } as never);
+    const seen: number[] = [];
+    const off = hub.connect<DemoContract>("demo").events.tick((value: number) => {
+      seen.push(value);
+    });
+
+    first.dispose();
+    second.emit.tick(3);
+    expect(seen).toEqual([3]);
+
+    off();
+    second.dispose();
+    hub.dispose();
+  });
+
   it("turns a malformed request into an error response", () => {
     const { hub } = createDemoHub();
     const bridge = new FakeBridge("peer");

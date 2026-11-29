@@ -2,6 +2,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("electron", () => ({
   contextBridge: {
+    exposeInMainWorld: (key: string, value: unknown) => {
+      (globalThis as unknown as { window: Record<string, unknown> }).window[key] = value;
+    },
     executeInMainWorld: ({
       func,
       args,
@@ -31,6 +34,25 @@ describe("createMainWorldHost", () => {
 
     handle.dispose();
     expect("demoApi" in scope.window).toBe(false);
+    host.dispose();
+  });
+
+  it("serves mounts locally and returns NoRoute for missing routes", async () => {
+    const host = createMainWorldHost();
+    host.mount("demo", { ping: () => "pong" });
+
+    const surface = scope.window.__ooBridge as {
+      request(route: string, args: unknown[]): Promise<unknown>;
+    };
+    await expect(surface.request("demo.ping", [])).resolves.toEqual({
+      ok: true,
+      value: "pong",
+    });
+    await expect(surface.request("missing.ping", [])).resolves.toMatchObject({
+      ok: false,
+      error: { code: "NoRoute" },
+    });
+
     host.dispose();
   });
 
