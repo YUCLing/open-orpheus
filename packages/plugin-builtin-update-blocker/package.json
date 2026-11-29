@@ -1,6 +1,6 @@
 {
   "name": "@open-orpheus/plugin-update-blocker",
-  "version": "0.20.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "scripts": {
