@@ -18,7 +18,7 @@ wasm-bindgen = "0.2.130"
 
 [patch.crates-io]
 # Our patch makes freetype-sys use libz-sys's headers
-freetype-sys = { git = "https://github.com/YUCLing/freetype-sys.git", rev = "a6b10931605e38918528e048952067e1c3abdeec" }
+freetype-sys = { git = "https://github.com/open-orpheus/freetype-sys.git", rev = "a6b10931605e38918528e048952067e1c3abdeec" }
 
 [profile.release]
 lto = true
