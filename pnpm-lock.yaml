@@ -729,6 +729,9 @@ importers:
         specifier: workspace:*
         version: link:../plugin-api
     devDependencies:
+      discord-api-types:
+        specifier: ^0.38.60
+        version: 0.38.60
       tsdown:
         specifier: ^0.23.7
         version: 0.23.7(typescript@6.0.3)

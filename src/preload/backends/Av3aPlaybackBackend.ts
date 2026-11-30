@@ -13,6 +13,7 @@ export class Av3aPlaybackBackend implements PlaybackBackend {
   private readonly effectInput: AudioNode;
   private attached = false;
   private clock: number | null = null;
+  private clockTime = -1;
   private openResolve: (() => void) | null = null;
   private playbackRateValue = 1;
 
@@ -125,7 +126,15 @@ export class Av3aPlaybackBackend implements PlaybackBackend {
 
   private startClock(): void {
     this.stopClock();
-    this.clock = window.setInterval(() => this.sink("timeupdate"), 250);
+    this.clockTime = -1;
+    this.clock = window.setInterval(() => {
+      // A frozen position is only re-reported while buffering; publishing it
+      // would make consumers treat a stalled clock as running.
+      const now = this.player.currentTime;
+      if (now === this.clockTime) return;
+      this.clockTime = now;
+      this.sink("timeupdate");
+    }, 250);
   }
 
   private stopClock(): void {

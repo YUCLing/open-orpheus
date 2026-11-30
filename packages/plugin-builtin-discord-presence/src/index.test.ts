@@ -1,15 +1,19 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
-  configure: vi.fn(),
+  construct: vi.fn(),
   dispose: vi.fn<() => Promise<void>>(),
   child: vi.fn(),
+  imageSize: vi.fn(),
 }));
 
 vi.mock("./DiscordPresence", () => ({
   default: class {
-    configure = mocks.configure;
-    dispose = mocks.dispose;
+    readonly dispose = mocks.dispose;
+
+    constructor(...args: unknown[]) {
+      mocks.construct(...args);
+    }
   },
 }));
 
@@ -31,6 +35,9 @@ function createLoad() {
     if (key === "@main/logger") {
       return { default: { child: mocks.child } };
     }
+    if (key === "@shared/util") {
+      return { imageSize: mocks.imageSize };
+    }
     throw new Error(`unexpected registry key: ${key}`);
   });
 }
@@ -51,7 +58,8 @@ describe("built-in Discord presence plugin", () => {
     expect(load).toHaveBeenCalledWith("@main/mediaSession");
     expect(load).toHaveBeenCalledWith("@main/logger");
     expect(mocks.child).toHaveBeenCalledWith({ plugin: "discord-presence" });
-    expect(mocks.configure).toHaveBeenCalledExactlyOnceWith(true);
+    expect(mocks.construct).toHaveBeenCalledOnce();
+    expect(mocks.construct.mock.calls[0][2]).toBe(mocks.imageSize);
   });
 
   it("awaits disposal and is idempotent when deactivated", async () => {
@@ -88,6 +96,6 @@ describe("built-in Discord presence plugin", () => {
     });
 
     await expect(activate(createRuntime(load))).rejects.toThrow("logger unavailable");
-    expect(mocks.configure).not.toHaveBeenCalled();
+    expect(mocks.construct).not.toHaveBeenCalled();
   });
 });

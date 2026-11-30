@@ -138,9 +138,6 @@ export default class MprisAdapter
 
   onPosition(position: number, seeked: boolean): void {
     this.position = position;
-    // A seek while playing is a discontinuity, not a pause: the `seeking`
-    // event may have frozen the clock without a following `playing` event.
-    if (seeked && this.status === PlaybackStatus.Playing) this.advancing = true;
     this.pushPlaybackState(seeked);
     if (seeked) {
       void this.mediaSession.sendSeeked(position * TIME_RATIO);

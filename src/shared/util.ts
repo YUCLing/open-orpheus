@@ -7,7 +7,8 @@ export function toError(error: unknown): Error {
  * Get or set the image size of a Netease CDN URL.
  *
  * To get, leave `sizeOrWidth` and `height` empty.
- * To set, set `sizeOrWidth` and/or `height`.
+ * To set, set `sizeOrWidth` and/or `height`. `imageView` must be dropped: the
+ * CDN ignores `param` whenever it is present.
  *
  * @param url
  * @param sizeOrWidth If provided, sets the image size or width
@@ -23,7 +24,10 @@ export function imageSize(
   const parsedUrl = new URL(url);
   if (typeof sizeOrWidth === "number") {
     height = height ?? sizeOrWidth;
+    // `thumbnail` and `imageView` both take precedence over `param`, so the
+    // requested size is discarded unless they are removed.
     parsedUrl.searchParams.delete("thumbnail");
+    parsedUrl.searchParams.delete("imageView");
     parsedUrl.searchParams.set("param", `${sizeOrWidth}y${height}`);
     return parsedUrl.toString();
   } else {

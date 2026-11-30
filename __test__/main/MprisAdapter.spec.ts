@@ -77,6 +77,8 @@ describe("MprisAdapter", () => {
     adapter.onAdvancing(false);
     expect(lastUpdate()).toMatchObject({ advancing: false });
 
+    // The controller reports the completed seek before the new position.
+    adapter.onAdvancing(true);
     adapter.onPosition(20, true);
     expect(lastUpdate()).toMatchObject({
       position: 20_000_000,

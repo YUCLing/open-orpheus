@@ -29,13 +29,17 @@ class FakePlayback {
 
   readonly snapshot: {
     track: TrackInfo | null;
+    cover: string | null;
     status: PlaybackStatus;
+    advancing: boolean;
     position: number | null;
     duration: number | null;
     rate: number;
   } = {
     track: null,
+    cover: null,
     status: "stopped",
+    advancing: false,
     position: null,
     duration: null,
     rate: 1,
@@ -61,6 +65,7 @@ class FakePlayback {
   setTrack(track: TrackInfo | null): void {
     if (this.snapshot.track?.id === track?.id) return;
     this.snapshot.track = track;
+    this.snapshot.cover = null;
     if (track === null && this.snapshot.status !== "stopped") {
       this.snapshot.status = "stopped";
       void this.emit("statuschanged", "stopped");
@@ -68,7 +73,11 @@ class FakePlayback {
     void this.emit("trackchanged", track);
   }
 
-  applyCover(_artUrl: string | null): void {}
+  applyCover(artUrl: string | null): void {
+    if (this.snapshot.cover === artUrl) return;
+    this.snapshot.cover = artUrl;
+    void this.emit("coverchanged", artUrl);
+  }
 
   applyDuration(duration: number | null): void {
     this.snapshot.duration = duration;
@@ -76,18 +85,31 @@ class FakePlayback {
   }
 
   applyPosition(position: number | null, seeked = false): void {
+    const previous = this.snapshot.position;
     this.snapshot.position = position;
     if (position === null) return;
+    // Mirrors the controller: a completed seek re-derives progress from status, while a
+    // plain progress update only counts when the position actually moved.
+    if (seeked) this.setAdvancing(this.snapshot.status === "playing");
+    else if (this.snapshot.status === "playing" && previous !== null && position > previous) {
+      this.setAdvancing(true);
+    }
     void this.emit("timeupdate", position);
     if (seeked) void this.emit("positionchanged", { position, seeked: true });
   }
 
   applyPlaybackChange(change: PlaybackChangeType): void {
-    void this.emit("advancingchange", change === "playing");
+    this.setAdvancing(change === "playing");
     if (change === "stalled" || change === "seeking") return;
     if (this.snapshot.status === change) return;
     this.snapshot.status = change;
     void this.emit("statuschanged", change);
+  }
+
+  private setAdvancing(advancing: boolean): void {
+    if (this.snapshot.advancing === advancing) return;
+    this.snapshot.advancing = advancing;
+    void this.emit("advancingchange", advancing);
   }
 
   applyRate(rate: number): void {
@@ -179,16 +201,24 @@ function replyToActivity(
 
 const waitFor = (assertion: () => void) => vi.waitFor(assertion, { interval: 5, timeout: 1000 });
 
+/** Mirrors the host `imageSize`: writes the size into the NetEase CDN `param` query. */
+const imageSize = (url: string, size: number) => {
+  const parsed = new URL(url);
+  parsed.searchParams.set("param", `${size}y${size}`);
+  return parsed.toString();
+};
+
 describe.runIf(process.platform === "linux")("Discord Rich Presence over local IPC", () => {
   let discord: Awaited<ReturnType<typeof mockDiscord>>;
   let presence: DiscordPresence;
   let player: FakePlayback;
   let logger: { debug: ReturnType<typeof vi.fn> };
 
-  const createPresence = (options?: { retryDelay?: number; requestTimeout?: number }) =>
+  const createPresence = (options?: ConstructorParameters<typeof DiscordPresence>[3]) =>
     new DiscordPresence(
       player as unknown as ConstructorParameters<typeof DiscordPresence>[0],
       logger as unknown as ConstructorParameters<typeof DiscordPresence>[1],
+      imageSize as unknown as ConstructorParameters<typeof DiscordPresence>[2],
       options
     );
 
@@ -209,23 +239,21 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
     vi.restoreAllMocks();
   });
 
-  it("只在启用后共享歌名、歌手和时间，在暂停时清除，切歌后重新计时", async () => {
+  it("publishes title, artist and time while playing, keeps the track when paused, and restarts timing on a track change", async () => {
     const debug = logger.debug;
     const acknowledgement = "Discord acknowledged a Rich Presence update";
+    // No track exists at activation, so no IPC connection is opened.
+    expect(discord.messages).toHaveLength(0);
     player.setTrack({
       id: "/home/example/id",
-      title: "第一首",
-      artist: "歌手",
+      title: "First song",
+      artist: "Artist",
       album: "/local/album",
     });
     player.applyCover("file:///home/example/cover.png");
     player.applyDuration(180);
     player.applyPosition(15);
     player.applyPlaybackChange(PlaybackChange.Playing);
-    await player.emit("statuschanged", player.snapshot.status);
-    expect(discord.messages).toHaveLength(0);
-
-    presence.configure(true);
     await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
     const [{ socket, payload }] = discord.handshakes();
     expect(payload).toEqual({ v: 1, client_id: applicationId });
@@ -246,13 +274,13 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
         type: 2,
         status_display_type: 2,
         instance: false,
-        details: "第一首",
+        details: "First song",
         assets: {
           large_image:
-            "https://raw.githubusercontent.com/YUCLing/open-orpheus/v0.20.0/assets/icon_256.png",
+            "https://raw.githubusercontent.com/YUCLing/open-orpheus/3a4f5f0ebffac66d7409117409822eb6d8839e50/assets/icon_256.png",
           large_text: "Open Orpheus",
         },
-        state: "歌手",
+        state: "Artist",
         timestamps: { start: now - 15, end: now + 165 },
       },
     });
@@ -282,21 +310,27 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
 
     player.applyPlaybackChange(PlaybackChange.Paused);
     await waitFor(() => expect(discord.activities()).toHaveLength(3));
-    expect(discord.activities()[2].payload.args?.activity).toBeUndefined();
+    // Discord has no paused state: keep the track but drop timestamps so the bar stops.
+    expect(discord.activities()[2].payload.args?.activity).toMatchObject({
+      details: "First song",
+      state: "Artist",
+      assets: { large_text: "Open Orpheus" },
+    });
+    expect(discord.activities()[2].payload.args?.activity).not.toHaveProperty("timestamps");
     socket.write(
       sendFrame(1, { cmd: "SET_ACTIVITY", evt: null, nonce: discord.activities()[2].payload.nonce })
     );
     await waitFor(() =>
-      expect(debug).toHaveBeenCalledWith({ operation: "clear" }, acknowledgement)
+      expect(debug).toHaveBeenLastCalledWith({ operation: "publish" }, acknowledgement)
     );
 
-    player.setTrack({ id: "2", title: "第二首", artist: "", album: "" });
+    player.setTrack({ id: "2", title: "Second song", artist: "", album: "" });
     player.applyPlaybackChange(PlaybackChange.Playing);
     await waitFor(() => expect(discord.activities()).toHaveLength(4));
     expect(discord.activities()[3].payload.args?.activity).toMatchObject({
       type: 2,
       status_display_type: 2,
-      details: "第二首",
+      details: "Second song",
       assets: { large_text: "Open Orpheus" },
     });
     expect(discord.activities()[3].payload.args?.activity).not.toHaveProperty("timestamps");
@@ -310,46 +344,112 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
     });
     replyToActivity(discord.activities()[4]);
 
-    player.setTrack({ id: "3", title: "file:///home/example/music.flac", artist: "", album: "" });
+    player.setTrack({ id: "3", title: "   ", artist: "", album: "" });
     await waitFor(() => expect(discord.activities()).toHaveLength(6));
     expect(discord.activities()[5].payload.args?.activity).toBeUndefined();
   });
 
-  it("按 UTF-8 字节截断标题，并省略本地路径元数据", async () => {
-    player.setTrack({
-      id: "/home/example/private/song.flac",
-      title: `${"🎵".repeat(31)}音乐`,
-      artist: "/home/example/private/artist",
-      album: "file:///home/example/private/album",
-    });
+  it("does not republish when the same state is reported again", async () => {
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
+    player.applyDuration(180);
+    player.applyPosition(20);
     player.applyPlaybackChange(PlaybackChange.Playing);
-    presence.configure(true);
+    await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
+    discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
+    await waitFor(() => expect(discord.activities()).toHaveLength(1));
+    replyToActivity(discord.activities()[0]);
+
+    // After a publish the sync loop compares once more; unchanged state must not resend.
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(discord.activities()).toHaveLength(1);
+
+    // Duplicate reports of the same state must not consume another update.
+    await player.emit("statuschanged", player.snapshot.status);
+    await player.emit("durationchanged", player.snapshot.duration);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(discord.activities()).toHaveLength(1);
+  });
+
+  it("recovers timestamps from a progress update alone after a stall", async () => {
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
+    player.applyDuration(180);
+    player.applyPosition(20);
+    player.applyPlaybackChange(PlaybackChange.Playing);
+    await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
+    discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
+    await waitFor(() => expect(discord.activities()).toHaveLength(1));
+    replyToActivity(discord.activities()[0]);
+
+    player.applyPlaybackChange(PlaybackChange.Stalled);
+    await waitFor(() => expect(discord.activities()).toHaveLength(2));
+    expect(discord.activities()[1].payload.args?.activity).not.toHaveProperty("timestamps");
+    replyToActivity(discord.activities()[1]);
+
+    // A frozen position re-reported while stalled must not restore the bar.
+    player.applyPosition(20);
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    expect(discord.activities()).toHaveLength(2);
+
+    // The renderer sends no further `playing`; real progress must restore the bar.
+    player.applyPosition(25);
+    await waitFor(() => expect(discord.activities()).toHaveLength(3));
+    expect(discord.activities()[2].payload.args?.activity).toHaveProperty("timestamps", {
+      start: now - 25,
+      end: now + 155,
+    });
+    replyToActivity(discord.activities()[2]);
+  });
+
+  it("shrinks http artwork to the profile-card size", async () => {
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
+    player.applyCover("https://p1.music.126.net/abc/cover.jpg");
+    player.applyPlaybackChange(PlaybackChange.Playing);
     await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
     discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
     await waitFor(() => expect(discord.activities()).toHaveLength(1));
 
-    // 再加入一个汉字会超过 128 字节，不能从字符中间截断。
+    expect(discord.activities()[0].payload.args?.activity).toMatchObject({
+      assets: {
+        large_image: "https://p1.music.126.net/abc/cover.jpg?param=256y256",
+        large_text: "Test song",
+      },
+    });
+  });
+
+  it("truncates titles by UTF-16 code units", async () => {
+    player.setTrack({
+      id: "/home/example/private/song.flac",
+      title: "🎵".repeat(70),
+      artist: "",
+      album: "file:///home/example/private/album",
+    });
+    player.applyPlaybackChange(PlaybackChange.Playing);
+    await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
+    discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
+    await waitFor(() => expect(discord.activities()).toHaveLength(1));
+
+    // Each emoji takes 2 code units: 140 truncate to 128 without splitting a pair.
     expect(discord.activities()[0].payload.args?.activity).toEqual({
       type: 2,
       status_display_type: 2,
       instance: false,
-      details: `${"🎵".repeat(31)}音`,
+      details: "🎵".repeat(64),
       assets: {
         large_image:
-          "https://raw.githubusercontent.com/YUCLing/open-orpheus/v0.20.0/assets/icon_256.png",
+          "https://raw.githubusercontent.com/YUCLing/open-orpheus/3a4f5f0ebffac66d7409117409822eb6d8839e50/assets/icon_256.png",
         large_text: "Open Orpheus",
       },
     });
     replyToActivity(discord.activities()[0]);
   });
 
-  it("按播放倍速计算进度时间戳，修改倍速后重新计算", async () => {
-    player.setTrack({ id: "1", title: "测试歌曲", artist: "", album: "" });
+  it("computes progress timestamps from the rate and recomputes after a rate change", async () => {
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
     player.applyDuration(180);
     player.applyPosition(20);
     player.applyRate(2);
     player.applyPlaybackChange(PlaybackChange.Playing);
-    presence.configure(true);
     await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
     discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
     await waitFor(() => expect(discord.activities()).toHaveLength(1));
@@ -366,12 +466,11 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
     replyToActivity(discord.activities()[1]);
   });
 
-  it("卡顿时移除时间戳，恢复后根据最新进度和当前时间重算", async () => {
-    player.setTrack({ id: "1", title: "测试歌曲", artist: "", album: "" });
+  it("drops timestamps while stalled and recomputes from the latest position on resume", async () => {
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
     player.applyDuration(180);
     player.applyPosition(20);
     player.applyPlaybackChange(PlaybackChange.Playing);
-    presence.configure(true);
     await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
     discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
     await waitFor(() => expect(discord.activities()).toHaveLength(1));
@@ -382,7 +481,7 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
 
     player.applyPlaybackChange(PlaybackChange.Stalled);
     await waitFor(() => expect(discord.activities()).toHaveLength(2));
-    expect(discord.activities()[1].payload.args?.activity).toMatchObject({ details: "测试歌曲" });
+    expect(discord.activities()[1].payload.args?.activity).toMatchObject({ details: "Test song" });
     expect(discord.activities()[1].payload.args?.activity).not.toHaveProperty("timestamps");
     replyToActivity(discord.activities()[1]);
 
@@ -396,25 +495,24 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
     replyToActivity(discord.activities()[2]);
   });
 
-  it("发送被拒绝后只重试最新曲目，暂停清除被拒绝时重试清除", async () => {
-    player.setTrack({ id: "1", title: "第一首", artist: "", album: "" });
+  it("retries only the latest track after a rejection, and retries a rejected clear", async () => {
+    player.setTrack({ id: "1", title: "First song", artist: "", album: "" });
     player.applyPlaybackChange(PlaybackChange.Playing);
-    presence.configure(true);
     await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
     const { socket } = discord.handshakes()[0];
     socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
     await waitFor(() => expect(discord.activities()).toHaveLength(1));
     replyToActivity(discord.activities()[0]);
 
-    player.setTrack({ id: "2", title: "第二首", artist: "", album: "" });
+    player.setTrack({ id: "2", title: "Second song", artist: "", album: "" });
     await waitFor(() => expect(discord.activities()).toHaveLength(2));
-    player.setTrack({ id: "3", title: "第三首", artist: "", album: "" });
+    player.setTrack({ id: "3", title: "Third song", artist: "", album: "" });
     replyToActivity(discord.activities()[1], "ERROR");
     await waitFor(() => expect(discord.activities()).toHaveLength(3));
-    expect(discord.activities()[2].payload.args?.activity).toMatchObject({ details: "第三首" });
+    expect(discord.activities()[2].payload.args?.activity).toMatchObject({ details: "Third song" });
     replyToActivity(discord.activities()[2]);
 
-    player.applyPlaybackChange(PlaybackChange.Paused);
+    player.applyPlaybackChange(PlaybackChange.Stopped);
     await waitFor(() => expect(discord.activities()).toHaveLength(4));
     expect(discord.activities()[3].payload.args?.activity).toBeUndefined();
     replyToActivity(discord.activities()[3], "ERROR");
@@ -423,44 +521,42 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
     replyToActivity(discord.activities()[4]);
   });
 
-  it("发布回执超时后可以清除可能已显示的活动", async () => {
+  it("can clear an activity whose publish ack timed out", async () => {
     await presence.dispose();
     presence = createPresence({ retryDelay: 15, requestTimeout: 50 });
-    player.setTrack({ id: "1", title: "第一首", artist: "", album: "" });
+    player.setTrack({ id: "1", title: "First song", artist: "", album: "" });
     player.applyPlaybackChange(PlaybackChange.Playing);
-    presence.configure(true);
     await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
     discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
     await waitFor(() => expect(discord.activities()).toHaveLength(1));
 
-    player.applyPlaybackChange(PlaybackChange.Paused);
+    player.applyPlaybackChange(PlaybackChange.Stopped);
     await waitFor(() => expect(discord.activities()).toHaveLength(2));
     expect(discord.activities()[1].payload.args?.activity).toBeUndefined();
     replyToActivity(discord.activities()[1]);
   });
 
-  it("在 Discord 重启后发送当前曲目，关闭后重新开启会先清除旧活动", async () => {
-    player.setTrack({ id: "1", title: "旧曲", artist: "", album: "" });
+  it("publishes the current track after Discord restarts, and a fresh enable clears the old activity first", async () => {
+    player.setTrack({ id: "1", title: "Old song", artist: "", album: "" });
     player.applyPlaybackChange(PlaybackChange.Playing);
-    presence.configure(true);
     await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
     const first = discord.handshakes()[0].socket;
     first.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
     await waitFor(() => expect(discord.activities()).toHaveLength(1));
 
     first.destroy();
-    player.setTrack({ id: "2", title: "新曲", artist: "", album: "" });
+    player.setTrack({ id: "2", title: "New song", artist: "", album: "" });
     await waitFor(() => expect(discord.handshakes()).toHaveLength(2));
     const second = discord.handshakes()[1].socket;
     second.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
     await waitFor(() => {
       expect(
         discord.activities().find(({ socket }) => socket === second)?.payload.args?.activity
-      ).toMatchObject({ details: "新曲" });
+      ).toMatchObject({ details: "New song" });
     });
 
-    presence.configure(false);
-    presence.configure(true);
+    await presence.dispose();
+    presence = createPresence();
     await waitFor(() => expect(discord.handshakes()).toHaveLength(3));
     expect(
       discord
@@ -474,20 +570,18 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
     await waitFor(() => {
       expect(
         discord.activities().find(({ socket }) => socket === third)?.payload.args?.activity
-      ).toMatchObject({ details: "新曲" });
+      ).toMatchObject({ details: "New song" });
     });
 
-    presence.configure(false);
     await presence.dispose();
     expect(discord.activities().at(-1)?.payload.args?.activity).toBeUndefined();
   });
 
-  it("握手期间暂停并断开连接后保持空闲，再播放时可以恢复", async () => {
-    player.setTrack({ id: "1", title: "测试歌曲", artist: "", album: "" });
+  it("stays idle when playback stops and disconnects mid-handshake, then recovers on play", async () => {
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
     player.applyPlaybackChange(PlaybackChange.Playing);
-    presence.configure(true);
     await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
-    player.applyPlaybackChange(PlaybackChange.Paused);
+    player.applyPlaybackChange(PlaybackChange.Stopped);
     discord.handshakes()[0].socket.destroy();
     await new Promise((resolve) => setTimeout(resolve, 40));
     expect(discord.handshakes()).toHaveLength(1);
@@ -500,10 +594,9 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
     replyToActivity(discord.activities()[0]);
   });
 
-  it("握手未完成时关闭功能会取消连接", async () => {
-    player.setTrack({ id: "1", title: "测试歌曲", artist: "", album: "" });
+  it("disposing before the handshake completes cancels the connection", async () => {
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
     player.applyPlaybackChange(PlaybackChange.Playing);
-    presence.configure(true);
     await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
     await presence.dispose();
     await waitFor(() => expect(discord.handshakes()[0].socket.destroyed).toBe(true));
@@ -513,16 +606,15 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
   });
 
   it.each(["timeout", "close", "disconnect"])(
-    "握手 %s 后退避重试同一地址，并同步最新曲目",
+    "retries the same address after a %s handshake and syncs the latest track",
     async (failure) => {
-      player.setTrack({ id: "1", title: "旧曲", artist: "", album: "" });
+      player.setTrack({ id: "1", title: "Old song", artist: "", album: "" });
       player.applyPlaybackChange(PlaybackChange.Playing);
-      presence.configure(true);
       await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
       const first = discord.handshakes()[0].socket;
       if (failure === "close") first.write(sendFrame(2, { code: 4000, message: "rejected" }));
       if (failure === "disconnect") first.destroy();
-      player.setTrack({ id: "2", title: "新曲", artist: "", album: "" });
+      player.setTrack({ id: "2", title: "New song", artist: "", album: "" });
 
       await vi.waitFor(() => expect(discord.handshakes()).toHaveLength(2), {
         interval: 5,
@@ -533,18 +625,17 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
       const second = discord.handshakes()[1].socket;
       second.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
       await waitFor(() => expect(discord.activities()).toHaveLength(1));
-      expect(discord.activities()[0].payload.args?.activity).toMatchObject({ details: "新曲" });
+      expect(discord.activities()[0].payload.args?.activity).toMatchObject({ details: "New song" });
       replyToActivity(discord.activities()[0]);
     }
   );
 
-  it("握手失败后等待退避，再重试连接", async () => {
+  it("waits for the backoff after a failed handshake, then reconnects", async () => {
     await presence.dispose();
     const retryDelay = 200;
     presence = createPresence({ retryDelay });
-    player.setTrack({ id: "1", title: "测试歌曲", artist: "", album: "" });
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
     player.applyPlaybackChange(PlaybackChange.Playing);
-    presence.configure(true);
     await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
     const disconnectedAt = performance.now();
     discord.handshakes()[0].socket.destroy();
@@ -558,7 +649,7 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
     replyToActivity(discord.activities()[0]);
   });
 
-  it("跳过伪装为 Discord socket 的符号链接", async () => {
+  it("skips a symlink disguised as the Discord socket", async () => {
     const other = await mockDiscord();
     try {
       await presence.dispose();
@@ -569,9 +660,8 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
       const symlinkPath = join(dirname(discord.path), "discord-ipc-0");
       await symlink(other.path, symlinkPath);
       presence = createPresence();
-      player.setTrack({ id: "1", title: "测试歌曲", artist: "", album: "" });
+      player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
       player.applyPlaybackChange(PlaybackChange.Playing);
-      presence.configure(true);
 
       await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
       expect(other.handshakes()).toHaveLength(0);
@@ -580,18 +670,17 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
     }
   });
 
-  it("跳过运行目录中的链接，直接连接 Flatpak Discord 的 socket", async () => {
+  it("skips the link in the runtime dir and connects to the Flatpak socket", async () => {
     const flatpak = await mockDiscord(join("app", "com.discordapp.Discord"));
     try {
       await symlink(flatpak.path, join(flatpak.dir, "discord-ipc-0"));
       vi.stubEnv("XDG_RUNTIME_DIR", flatpak.dir);
-      // 如果没找到 Flatpak 的 socket，连接也只会落到测试服务。
+      // Without a Flatpak socket the connection can only reach the test server.
       vi.stubEnv("TMPDIR", discord.dir);
       await presence.dispose();
       presence = createPresence();
-      player.setTrack({ id: "1", title: "测试歌曲", artist: "", album: "" });
+      player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
       player.applyPlaybackChange(PlaybackChange.Playing);
-      presence.configure(true);
 
       await waitFor(() => expect(flatpak.handshakes()).toHaveLength(1));
       expect(discord.handshakes()).toHaveLength(0);
