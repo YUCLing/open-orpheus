@@ -1,4 +1,9 @@
-# Open Orpheus
+<table>
+  <tr>
+    <td><img src="../../assets/icon.svg"/></td>
+    <td>
+      <h1>Open Orpheus</h1>
+      <p>
 
 ![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/YUCLing/open-orpheus/release.yml)
 [![codecov](https://codecov.io/github/YUCLing/open-orpheus/graph/badge.svg?token=H00VYAIAWJ)](https://codecov.io/github/YUCLing/open-orpheus)
@@ -6,9 +11,14 @@
 ![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/YUCLing/open-orpheus/total)
 ![GitHub Repo stars](https://img.shields.io/github/stars/YUCLing/open-orpheus)
 
-[中文版](../../README.md)
-
 An open-source implementation of Netease Cloud Music's Orpheus browser host.
+
+</p>
+    </td>
+  </tr>
+</table>
+
+[中文版](../../README.md)
 
 Track the project's current dev plans at https://github.com/users/YUCLing/projects/3
 
