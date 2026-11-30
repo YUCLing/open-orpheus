@@ -8,8 +8,18 @@
       "blur-material": null,
       "layers": [
         {
+          "blend-mode-specializations": [
+            {
+              "appearance": "dark",
+              "value": "normal"
+            }
+          ],
           "image-name": "icon.svg",
-          "name": "icon"
+          "name": "icon",
+          "position": {
+            "scale": 7,
+            "translation-in-points": [0, 0]
+          }
         }
       ],
       "lighting": "individual",
