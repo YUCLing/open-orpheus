@@ -8,7 +8,7 @@ version = "0.1.0"
 [lib]
 crate-type = ["cdylib"]
 
-[dependencies]
+[target.'cfg(windows)'.dependencies]
 napi.workspace = true
 napi-derive.workspace = true
 

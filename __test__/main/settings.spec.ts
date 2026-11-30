@@ -132,7 +132,7 @@ describe("initialize", () => {
     ).returns.toMatchTypeOf<Promise<(string | number | undefined)[]>>();
 
     // A known key only accepts the value type inferred from its default.
-    function invalidWrites() {
+    function _invalidWrites() {
       // @ts-expect-error strings are not valid opacity values
       void kv.set(SETTINGS.kDesktopLyricsOpacity, "nope");
       // @ts-expect-error not a tray click behavior
@@ -142,7 +142,6 @@ describe("initialize", () => {
       // @ts-expect-error the override is stored as a string, not a boolean
       void kv.set(SETTINGS.kWindowOverrideMainWindowSizeLimit, true);
     }
-    void invalidWrites;
   });
 
   it("applies the default value of a known key", async () => {

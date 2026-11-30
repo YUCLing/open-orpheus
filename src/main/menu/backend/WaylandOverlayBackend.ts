@@ -36,7 +36,7 @@ export class WaylandOverlayBackend implements MenuBackend {
     this.surface = surface;
 
     try {
-      const measurement = await surface.prepare(this.configFor(surface.id));
+      await surface.prepare(this.configFor(surface.id));
       surface.present();
       const capture = this.captureCursor(surface);
       const showing = surface.show();
@@ -45,7 +45,6 @@ export class WaylandOverlayBackend implements MenuBackend {
       const position = await capture;
       if (!this.closed && this.surface === surface) surface.sendCursor(position);
       await showing;
-      void measurement;
     } catch (error) {
       surface.close();
       this.surface = null;

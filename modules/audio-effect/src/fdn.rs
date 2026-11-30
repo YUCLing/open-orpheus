@@ -429,9 +429,9 @@ mod tests {
 
         assert!(out_l.iter().chain(&out_r).all(|s| s.is_finite()));
         assert!(out_l.iter().all(|s| s.abs() < 10.0));
-        for ch in 0..FDN_CHANNELS {
+        for (ch, line) in reverb.delay_lines.iter().enumerate() {
             assert!(
-                reverb.delay_lines[ch].iter().all(|s| s.abs() <= 8.0),
+                line.iter().all(|s| s.abs() <= 8.0),
                 "channel {ch} delay line escaped the clamp"
             );
         }

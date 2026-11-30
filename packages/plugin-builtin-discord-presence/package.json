@@ -9,7 +9,7 @@
     "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@discordjs/rpc": "0.2.0-dev.1794009739-5bb74922a",
+    "@discordjs/rpc": "1.0.0-dev.1795564932-32f16f4b6",
     "@open-orpheus/plugin-api": "workspace:*"
   },
   "devDependencies": {

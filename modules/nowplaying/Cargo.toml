@@ -8,11 +8,9 @@ version = "0.1.0"
 [lib]
 crate-type = ["cdylib"]
 
-[dependencies]
+[target.'cfg(target_os = "macos")'.dependencies]
 napi.workspace = true
 napi-derive.workspace = true
-
-[target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", features = ["NSImage"] }
