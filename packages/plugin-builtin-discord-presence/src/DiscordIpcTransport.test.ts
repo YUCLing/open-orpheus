@@ -12,7 +12,7 @@ interface Candidate {
   connection?: "error" | "pending";
 }
 
-// 只模拟套接字边界，连接查找、分帧和取消仍执行实际依赖代码。
+// Only the socket boundary is faked; discovery, framing and cancellation run real code.
 class ControlledSocket extends EventEmitter {
   destroyed = false;
   pending = true;
@@ -39,7 +39,7 @@ class ControlledSocket extends EventEmitter {
   }
 
   end(): this {
-    // 保持连接，模拟对端不响应关闭。
+    // Keep the connection open to model a peer that ignores the close.
     this.ended = true;
     return this;
   }
@@ -62,7 +62,7 @@ function rawFrame(payload: Buffer, length = payload.length): Buffer {
   return Buffer.concat([header, payload]);
 }
 
-describe.runIf(process.platform !== "win32")("Discord IPC 传输边界", () => {
+describe.runIf(process.platform !== "win32")("Discord IPC transport boundaries", () => {
   const runtime = "/rpc-test/runtime";
   const candidates = new Map<string, Candidate>();
   const sockets: ControlledSocket[] = [];
@@ -100,7 +100,7 @@ describe.runIf(process.platform !== "win32")("Discord IPC 传输边界", () => {
       }
       return socket as unknown as net.Socket;
     }) as typeof net.createConnection);
-    // 外部 ESM 依赖持有 Node 内置模块的具名导出，需要同步测试替身。
+    // External ESM deps capture named Node builtin exports, so stub them in sync.
     syncBuiltinESMExports();
   });
 
@@ -118,7 +118,7 @@ describe.runIf(process.platform !== "win32")("Discord IPC 传输边界", () => {
     return { transport, socket: sockets.at(-1)! };
   }
 
-  it("拒绝其他用户、符号链接和普通文件，只连接本用户的实际 socket", async () => {
+  it("rejects other users, symlinks and regular files, connecting only to this user's socket", async () => {
     candidates.set(`${runtime}/discord-ipc-0`, { uid: process.getuid!() + 1 });
     candidates.set(`${runtime}/discord-ipc-1`, { kind: "symlink" });
     candidates.set(`${runtime}/discord-ipc-2`, { kind: "file" });
@@ -129,7 +129,7 @@ describe.runIf(process.platform !== "win32")("Discord IPC 传输边界", () => {
     expect(attempted).toEqual([`${runtime}/discord-ipc-3`]);
   });
 
-  it("同 ID 候选连接失败后继续搜索其他环境目录", async () => {
+  it("keeps searching other environment dirs after a candidate with the same id fails", async () => {
     vi.stubEnv("TMPDIR", "/rpc-test/tmpdir");
     candidates.set(`${runtime}/discord-ipc-0`, { connection: "error" });
     candidates.set("/rpc-test/tmpdir/discord-ipc-0", {});
@@ -140,21 +140,24 @@ describe.runIf(process.platform !== "win32")("Discord IPC 传输边界", () => {
     expect(sockets[0].destroyed).toBe(true);
   });
 
-  it.each(["TMP", "TEMP"])("拒绝相对目录，并搜索 %s 下的 snap socket", async (name) => {
-    vi.stubEnv("XDG_RUNTIME_DIR", "relative/runtime");
-    vi.stubEnv(name, "/rpc-test/fallback");
-    candidates.set("relative/runtime/discord-ipc-0", {});
-    candidates.set("/rpc-test/fallback/snap.discord/discord-ipc-4", {});
+  it.each(["TMP", "TEMP"])(
+    "rejects relative dirs and finds the snap socket under %s",
+    async (name) => {
+      vi.stubEnv("XDG_RUNTIME_DIR", "relative/runtime");
+      vi.stubEnv(name, "/rpc-test/fallback");
+      candidates.set("relative/runtime/discord-ipc-0", {});
+      candidates.set("/rpc-test/fallback/snap.discord/discord-ipc-4", {});
 
-    await connect();
+      await connect();
 
-    expect(attempted).toEqual(["/rpc-test/fallback/snap.discord/discord-ipc-4"]);
-    expect(
-      vi.mocked(fs.lstat).mock.calls.every(([socketPath]) => String(socketPath).startsWith("/"))
-    ).toBe(true);
-  });
+      expect(attempted).toEqual(["/rpc-test/fallback/snap.discord/discord-ipc-4"]);
+      expect(
+        vi.mocked(fs.lstat).mock.calls.every(([socketPath]) => String(socketPath).startsWith("/"))
+      ).toBe(true);
+    }
+  );
 
-  it("处理完整首帧并保留下一帧未收齐的头部", async () => {
+  it("handles a complete first frame and keeps the partial header of the next", async () => {
     candidates.set(`${runtime}/discord-ipc-0`, {});
     const { transport, socket } = await connect();
     const message = vi.fn();
@@ -173,7 +176,7 @@ describe.runIf(process.platform !== "win32")("Discord IPC 传输边界", () => {
     expect(socket.destroyed).toBe(false);
   });
 
-  it("接受恰好 64 KiB 的载荷，超限长度只收到头部也立即断开", async () => {
+  it("accepts an exactly 64 KiB payload and drops an over-limit length from the header alone", async () => {
     candidates.set(`${runtime}/discord-ipc-0`, {});
     const { transport, socket } = await connect();
     const message = vi.fn();
@@ -193,7 +196,7 @@ describe.runIf(process.platform !== "win32")("Discord IPC 传输边界", () => {
     expect(message).toHaveBeenCalledTimes(1);
   });
 
-  it("等待未收齐的 JSON，完整帧仍为坏 JSON 时断开", async () => {
+  it("waits for incomplete JSON and drops a complete frame that is still invalid", async () => {
     candidates.set(`${runtime}/discord-ipc-0`, {});
     const { transport, socket } = await connect();
     const message = vi.fn();
@@ -207,11 +210,11 @@ describe.runIf(process.platform !== "win32")("Discord IPC 传输边界", () => {
     expect(message).not.toHaveBeenCalled();
   });
 
-  it("底层连接尚未完成时取消会结束外层调用并销毁候选 socket", async () => {
+  it("cancelling before the connection completes settles the call and destroys the candidate", async () => {
     candidates.set(`${runtime}/discord-ipc-0`, { connection: "pending" });
     const client = new RPCClient();
     const controller = new AbortController();
-    const reason = new Error("取消测试连接");
+    const reason = new Error("cancel test connection");
     const settled = expect(client.connect({ signal: controller.signal })).rejects.toBe(reason);
     await vi.waitFor(() => expect(sockets).toHaveLength(1));
 
@@ -224,7 +227,7 @@ describe.runIf(process.platform !== "win32")("Discord IPC 传输边界", () => {
     expect(client.listenerCount("READY")).toBe(0);
   });
 
-  it("关闭超时后销毁不响应的 socket，并移除等待关闭的监听", async () => {
+  it("destroys an unresponsive socket after the close timeout and removes its listeners", async () => {
     candidates.set(`${runtime}/discord-ipc-0`, {});
     const { transport, socket } = await connect();
     const closing = transport.close({ signal: AbortSignal.timeout(10) });
@@ -236,7 +239,7 @@ describe.runIf(process.platform !== "win32")("Discord IPC 传输边界", () => {
     expect(transport.listenerCount("close")).toBe(0);
   });
 
-  it("登录成功后触发原连接取消信号不会断开已建立的连接", async () => {
+  it("aborting the original signal after login does not drop the established connection", async () => {
     candidates.set(`${runtime}/discord-ipc-0`, {});
     const client = new RPCClient();
     const controller = new AbortController();
@@ -255,11 +258,11 @@ describe.runIf(process.platform !== "win32")("Discord IPC 传输边界", () => {
     expect(socket.destroyed).toBe(false);
   });
 
-  it("关闭信号已取消时不发送关闭帧，并清除取消监听", async () => {
+  it("sends no close frame when the signal is already aborted and clears the abort listener", async () => {
     candidates.set(`${runtime}/discord-ipc-0`, {});
     const { transport, socket } = await connect();
     const controller = new AbortController();
-    const reason = new Error("关闭期限已过");
+    const reason = new Error("close deadline elapsed");
     controller.abort(reason);
     const previousWrites = socket.writes.length;
 

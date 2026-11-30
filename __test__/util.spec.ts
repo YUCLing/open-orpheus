@@ -53,6 +53,13 @@ describe("imageSize (write)", () => {
     expect(url.searchParams.has("thumbnail")).toBe(false);
   });
 
+  it("drops imageView, which otherwise discards the size", () => {
+    const result = imageSize("https://p1.music.126.net/a.jpg?imageView=1&param=100y100", 800);
+    const url = new URL(result);
+    expect(url.searchParams.get("param")).toBe("800y800");
+    expect(url.searchParams.has("imageView")).toBe(false);
+  });
+
   it("keeps unrelated query parameters", () => {
     const result = imageSize("https://p1.music.126.net/a.jpg?token=abc&param=100y100", 64);
     const url = new URL(result);

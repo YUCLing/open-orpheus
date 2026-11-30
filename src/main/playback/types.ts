@@ -34,7 +34,10 @@ export interface TrackInfo {
  */
 export interface PlaybackSnapshot {
   track: TrackInfo | null;
+  cover: string | null;
   status: PlaybackStatus;
+  /** Is progress advancing smoothly? False while stalled, seeking, or not playing. */
+  advancing: boolean;
   position: number | null;
   duration: number | null;
   rate: number;

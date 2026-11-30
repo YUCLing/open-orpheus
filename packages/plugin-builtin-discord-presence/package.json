@@ -13,6 +13,7 @@
     "@open-orpheus/plugin-api": "workspace:*"
   },
   "devDependencies": {
+    "discord-api-types": "^0.38.60",
     "tsdown": "^0.23.7"
   }
 }

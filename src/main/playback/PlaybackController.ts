@@ -17,7 +17,7 @@ export type PlaybackControllerEvents = {
   timeupdate: number;
   /** Raw rate — lyrics / progress telemetry. */
   playbackratechange: number;
-  /** Derived: is progress advancing smoothly? (true only while playing) — lyrics. */
+  /** Derived, diffed: is progress advancing smoothly? (false while stalled or seeking) — lyrics. */
   advancingchange: boolean;
   /** Derived, diffed: track metadata changed (one playId = one song). */
   trackchanged: TrackInfo | null;
@@ -46,7 +46,9 @@ export type PlaybackControllerEvents = {
 export default class PlaybackController extends Emittery<PlaybackControllerEvents> {
   private _snapshot: PlaybackSnapshot = {
     track: null,
+    cover: null,
     status: PlaybackStatus.Stopped,
+    advancing: false,
     position: null,
     duration: null,
     rate: 1,
@@ -57,7 +59,6 @@ export default class PlaybackController extends Emittery<PlaybackControllerEvent
   private lastPositionEmitAt = 0;
   private pendingPosition: number | null = null;
   private positionTimer: ReturnType<typeof setTimeout> | null = null;
-  private cover: string | null = null;
 
   get snapshot(): Readonly<PlaybackSnapshot> {
     return this._snapshot;
@@ -69,6 +70,7 @@ export default class PlaybackController extends Emittery<PlaybackControllerEvent
     // duplicate around `player.setCover`) is not a track change.
     if (this._snapshot.track?.id === track?.id) return; // unchanged song
     this._snapshot.track = track;
+    this._snapshot.cover = null;
     LOGGER.info({ trackId: track?.id ?? null }, "Playback track changed");
     if (track === null) {
       // No track → always Stopped.
@@ -83,12 +85,13 @@ export default class PlaybackController extends Emittery<PlaybackControllerEvent
 
   /** Frozen seam: `player.setCover` → `mediaSession.setCover`. */
   applyCover(artUrl: string | null): void {
-    if (this.cover === artUrl) return;
-    this.cover = artUrl;
+    if (this._snapshot.cover === artUrl) return;
+    this._snapshot.cover = artUrl;
     void this.emit("coverchanged", artUrl);
   }
 
   applyPosition(position: number | null, seeked = false): void {
+    const previous = this._snapshot.position;
     this._snapshot.position = position;
     if (position === null) {
       // Reset sentinel before a new track; nothing to emit.
@@ -99,8 +102,20 @@ export default class PlaybackController extends Emittery<PlaybackControllerEvent
     if (seeked) {
       LOGGER.debug({ position }, "Playback position seeked");
       this.cancelPositionThrottle();
+      // A completed seek restarts the clock, and a seek while playing never
+      // emits `playing` again.
+      this.setAdvancing(this._snapshot.status === PlaybackStatus.Playing);
       void this.emit("positionchanged", { position, seeked: true });
     } else {
+      // Only a position that actually moved proves playback runs: some backends
+      // re-report a frozen position on a timer while buffering.
+      if (
+        this._snapshot.status === PlaybackStatus.Playing &&
+        previous !== null &&
+        position > previous
+      ) {
+        this.setAdvancing(true);
+      }
       this.schedulePositionEmit(position);
     }
   }
@@ -113,7 +128,7 @@ export default class PlaybackController extends Emittery<PlaybackControllerEvent
 
   applyPlaybackChange(change: PlaybackChange): void {
     // Lyrics telemetry: progress advances smoothly only while playing.
-    void this.emit("advancingchange", change === PlaybackChange.Playing);
+    this.setAdvancing(change === PlaybackChange.Playing);
 
     // No track → always Stopped, regardless of transient transitions.
     if (this._snapshot.track === null) {
@@ -164,6 +179,13 @@ export default class PlaybackController extends Emittery<PlaybackControllerEvent
     if (this._snapshot.playbackMode === mode) return;
     this._snapshot.playbackMode = mode;
     void this.emit("modechanged", mode);
+  }
+
+  /** Whether progress is advancing smoothly; emitted only when it changes. */
+  private setAdvancing(advancing: boolean): void {
+    if (this._snapshot.advancing === advancing) return;
+    this._snapshot.advancing = advancing;
+    void this.emit("advancingchange", advancing);
   }
 
   private schedulePositionEmit(position: number): void {

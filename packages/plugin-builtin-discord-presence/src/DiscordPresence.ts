@@ -1,164 +1,98 @@
+import { isDeepStrictEqual } from "node:util";
+
 import { Events, RPCClient } from "@discordjs/rpc";
 import type { LoadedModule } from "@open-orpheus/plugin-api";
 import type PlaybackController from "@open-orpheus/plugin-api/host/src/main/playback/PlaybackController.js";
-import type {
-  PlaybackStatus,
-  TrackInfo,
-} from "@open-orpheus/plugin-api/host/src/main/playback/types.js";
+import type { TrackInfo } from "@open-orpheus/plugin-api/host/src/main/playback/types.js";
+
+import { buildActivity, type DiscordActivity } from "./activity";
 
 type HostLogger = LoadedModule<"@main/logger">["default"];
+type HostImageSize = LoadedModule<"@shared/util">["imageSize"];
 
 const DISCORD_APPLICATION_ID = "1569539057950658691";
 const CONNECT_TIMEOUT_MS = 1000;
 const ACTIVITY_TIMEOUT_MS = 5000;
 const RECONNECT_DELAY_MS = 5000;
 const CLOSE_TIMEOUT_MS = 250;
-const PLAYING_STATUS: PlaybackStatus = "playing";
-
-const MAX_TEXT_BYTES = 128;
-const ABSOLUTE_PATH_OR_URL = /^(?:[~/]\/|\/|[a-z]:[\\/]|\\\\|[a-z][a-z\d+.-]*:\/\/)/i;
-const APP_ICON =
-  "https://raw.githubusercontent.com/YUCLing/open-orpheus/v0.20.0/assets/icon_256.png";
-
-interface DiscordActivity {
-  type: 2;
-  status_display_type: 2;
-  details: string;
-  state?: string;
-  timestamps?: { start: number; end: number };
-  assets: { large_image: string; large_text: string };
-}
 
 interface DiscordIpcOptions {
   retryDelay?: number;
   requestTimeout?: number;
 }
 
-function presenceText(value: string): string {
-  if (typeof value !== "string") return "";
-  const text = value.trim().toWellFormed();
-  if (ABSOLUTE_PATH_OR_URL.test(text)) return "";
-
-  let bytes = 0;
-  let limited = "";
-  for (const character of text) {
-    bytes += Buffer.byteLength(character);
-    if (bytes > MAX_TEXT_BYTES) break;
-    limited += character;
-  }
-  return limited;
-}
-
-/** 将正在播放的歌曲同步到 Discord。用户启用前不会创建 IPC 连接。 */
+/** Syncs the current track to Discord. No IPC connection is opened without something to publish. */
 export default class DiscordPresence {
   private readonly unsubscribe: Array<() => void>;
   private positionTrack: TrackInfo | null;
-  private advancing: boolean;
-  private enabled = false;
-  private ipc: DiscordIpc | null = null;
-  private closing = Promise.resolve();
-  private disposed = false;
+  private readonly ipc: DiscordIpc;
 
   constructor(
     private readonly playback: PlaybackController,
-    private readonly logger: HostLogger,
-    private readonly ipcOptions?: DiscordIpcOptions
+    logger: HostLogger,
+    private readonly imageSize: HostImageSize,
+    ipcOptions?: DiscordIpcOptions
   ) {
-    const { track, position, status } = playback.snapshot;
+    const { track, position } = playback.snapshot;
     this.positionTrack = position === null ? null : track;
-    this.advancing = status === PLAYING_STATUS;
 
-    const refresh = () => this.ipc?.refresh();
+    this.ipc = new DiscordIpc(() => this.activity(), logger, ipcOptions);
+    const refresh = () => this.ipc.refresh();
     this.unsubscribe = [
       playback.on("trackchanged", refresh),
       playback.on("statuschanged", refresh),
       playback.on("durationchanged", refresh),
       playback.on("ratechanged", refresh),
-      playback.on("advancingchange", ({ data }) => {
-        if (this.advancing === data) return;
-        this.advancing = data;
-        refresh();
-      }),
+      playback.on("coverchanged", refresh),
+      playback.on("advancingchange", refresh),
       playback.on("timeupdate", () => {
-        // 新曲第一次上报位置时才计算进度，避免使用上一首的进度。
+        // Only compute progress once the new track reports a position; otherwise the
+        // previous track's position would be reused.
         const { track } = playback.snapshot;
         if (track === this.positionTrack) return;
         this.positionTrack = track;
         refresh();
       }),
       playback.on("positionchanged", ({ data }) => {
+        // Only a seek moves the progress origin; ordinary progress needs no republish.
         if (!data.seeked) return;
-        this.advancing = playback.snapshot.status === PLAYING_STATUS;
         refresh();
       }),
     ];
-  }
-
-  configure(enabled: boolean): void {
-    if (this.disposed) return;
-    if (this.enabled === enabled) return;
-    this.enabled = enabled;
-    const previous = this.ipc;
-    this.ipc = null;
-    if (previous) this.closing = previous.close();
-
-    // 重新开启前先清除旧连接的活动，避免迟到的清除影响新活动。
-    void this.closing.then(() => {
-      if (!this.enabled || this.disposed || this.ipc) return;
-      this.ipc = new DiscordIpc(() => this.activity(), this.logger, this.ipcOptions);
-      this.ipc.refresh();
-    });
+    this.ipc.refresh();
   }
 
   dispose(): Promise<void> {
     for (const unsubscribe of this.unsubscribe) unsubscribe();
-    this.configure(false);
-    this.disposed = true;
-    return this.closing;
+    return this.ipc.close();
   }
 
   private activity(): DiscordActivity | null {
-    const { track, status, position, duration, rate } = this.playback.snapshot;
-    if (!track || status !== PLAYING_STATUS) return null;
-    const title = presenceText(track.title);
-    if (!title) return null;
-
-    const artist = presenceText(track.artist);
-    const activity: DiscordActivity = {
-      type: 2,
-      status_display_type: 2,
-      details: title,
-      assets: { large_image: APP_ICON, large_text: "Open Orpheus" },
-    };
-    if (artist) activity.state = artist;
-    if (
-      this.advancing &&
-      track === this.positionTrack &&
-      position !== null &&
-      Number.isFinite(position) &&
-      position >= 0 &&
-      duration !== null &&
-      Number.isFinite(duration) &&
-      duration > position &&
-      Number.isFinite(rate) &&
-      rate > 0
-    ) {
-      // 本机 RPC 使用 Unix 秒；按实际速度计算剩余时间。
-      const now = Date.now() / 1000;
-      const start = Math.floor(now - position / rate);
-      const end = Math.ceil(now + (duration - position) / rate);
-      if (start > 0 && Number.isSafeInteger(end)) activity.timestamps = { start, end };
-    }
-    return activity;
+    const snapshot = this.playback.snapshot;
+    return buildActivity({
+      playback: snapshot,
+      // Only compute progress once the new track reports a position; otherwise the
+      // previous track's position would be reused.
+      positionKnown: snapshot.track !== null && snapshot.track === this.positionTrack,
+      now: Date.now() / 1000,
+      imageSize: (url, size) => {
+        try {
+          return this.imageSize(url, size);
+        } catch {
+          return url; // invalid URL: keep the original artwork
+        }
+      },
+    });
   }
 }
 
-/** 通过 Discord RPC 库同步最新播放状态，连接和请求均设有超时。 */
+/** Publishes playback state through the Discord RPC client, with timeouts on connect and requests. */
 class DiscordIpc {
   private client: RPCClient | null = null;
   private desiredActivity: DiscordActivity | null = null;
-  // 请求失败时无法确定 Discord 保留了哪次活动，需要重新同步。
-  private published: string | null | undefined = null;
+  // Activity confirmed as published; undefined means the remote state is unknown and a
+  // resync is required.
+  private published: DiscordActivity | null | undefined = null;
   private syncing: Promise<void> | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
   private readonly abort = new AbortController();
@@ -177,10 +111,7 @@ class DiscordIpc {
     this.syncing = this.sync().finally(() => {
       this.syncing = null;
       const desired = this.desiredActivity;
-      if (
-        (this.client || desired !== null) &&
-        (desired === null ? null : JSON.stringify(desired)) !== this.published
-      ) {
+      if ((this.client || desired !== null) && !this.matchesPublished(desired)) {
         this.refresh();
       }
     });
@@ -199,10 +130,16 @@ class DiscordIpc {
     try {
       if (client.ready) await client.clearActivity(process.pid, { signal });
     } catch {
-      // 退出期间尽力清除活动，超时后继续关闭连接。
+      // Best effort while shutting down; close the transport even if the clear times out.
     } finally {
       await client.transport.close({ signal }).catch(() => {});
     }
+  }
+
+  /** Whether the desired activity is already published; unknown remote state never matches. */
+  private matchesPublished(desired: DiscordActivity | null): boolean {
+    if (this.published === undefined) return false;
+    return isDeepStrictEqual(desired, this.published);
   }
 
   private async sync(): Promise<void> {
@@ -215,18 +152,21 @@ class DiscordIpc {
 
       while (!this.closed && this.client === client) {
         const activity = this.desiredActivity;
-        const next = activity === null ? null : JSON.stringify(activity);
-        if (next === this.published) return;
+        if (this.matchesPublished(activity)) return;
         const signal = AbortSignal.any([
           this.abort.signal,
           AbortSignal.timeout(this.options.requestTimeout ?? ACTIVITY_TIMEOUT_MS),
         ]);
         if (activity === null) {
           await client.clearActivity(process.pid, { signal });
+          this.published = null;
         } else {
+          // The client mutates its argument (it fills in `instance`), so send a copy and
+          // keep a snapshot taken before the call.
+          const snapshot = structuredClone(activity);
           await client.setActivity({ ...activity }, process.pid, { signal });
+          this.published = snapshot;
         }
-        this.published = next;
         this.logger.debug(
           { operation: activity === null ? "clear" : "publish" },
           "Discord acknowledged a Rich Presence update"
@@ -247,13 +187,13 @@ class DiscordIpc {
 
   private async connect(): Promise<RPCClient | null> {
     if (this.closed || this.desiredActivity === null) return null;
-    const client = new RPCClient();
-    this.client = client;
+    const client = (this.client = new RPCClient());
     this.published = null;
     let connected = false;
     client.transport.on("error", () => this.logger.debug("Discord IPC connection error"));
     client.on(Events.Disconnected, () => {
-      // 登录失败交给外层退避重试，连接建立后断开时再安排重连。
+      // Login failures are retried by the outer backoff; only a drop after a successful
+      // connect schedules a reconnect here.
       if (!connected || this.client !== client) return;
       this.client = null;
       this.published = null;
