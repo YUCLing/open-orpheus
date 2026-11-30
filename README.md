@@ -1,4 +1,4 @@
-# Open Orpheus
+<h1><img src="assets/icon.svg" width="56" height="56" align="middle" alt="" /> Open Orpheus</h1>
 
 ![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/YUCLing/open-orpheus/release.yml)
 [![codecov](https://codecov.io/github/YUCLing/open-orpheus/graph/badge.svg?token=H00VYAIAWJ)](https://codecov.io/github/YUCLing/open-orpheus)
@@ -6,9 +6,9 @@
 ![GitHub Downloads (all assets, all releases)](https://img.shields.io/github/downloads/YUCLing/open-orpheus/total)
 ![GitHub Repo stars](https://img.shields.io/github/stars/YUCLing/open-orpheus)
 
-[English Version](docs/en/README.md)
-
 一个对网易云音乐 Orpheus 浏览器宿主的开源实现。
+
+[English Version](docs/en/README.md)
 
 项目当前的开发计划请追踪：https://github.com/users/YUCLing/projects/3
 
