@@ -1,3 +1,16 @@
+open-orpheus (0.21.0-1) unstable; urgency=medium
+
+  * Added plugin system support.
+  * Added Discord Rich Presence status display.
+  * Added Layer Shell menu backend.
+  * Added color palette support.
+  * Fixed unsafe URL checking.
+  * Improved the touchscreen experience for desktop lyrics.
+  * Switched to a Windows User-Agent.
+  * Updated dependencies and Electron.
+
+ -- YUCLing <luotianyi@luotianyi.me>  Mon, 30 Nov 2026 00:00:00 +0000
+
 open-orpheus (0.20.0-1) unstable; urgency=medium
 
   * Added a D-Bus service for lyrics.

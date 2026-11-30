@@ -1,6 +1,6 @@
 {
   "name": "@open-orpheus/plugin-api",
-  "version": "0.20.0",
+  "version": "0.21.0",
   "description": "Type and runtime API for Open Orpheus plugins (generated from the host).",
   "type": "module",
   "license": "MIT",
