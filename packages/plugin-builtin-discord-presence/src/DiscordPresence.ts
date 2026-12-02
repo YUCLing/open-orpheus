@@ -14,11 +14,17 @@ const DISCORD_APPLICATION_ID = "1569539057950658691";
 const CONNECT_TIMEOUT_MS = 1000;
 const ACTIVITY_TIMEOUT_MS = 5000;
 const RECONNECT_DELAY_MS = 5000;
+/** Quiet window that collapses a burst of state changes into one publish. */
+const COALESCE_DELAY_MS = 300;
+/** Re-publish an idle activity this often so a silently dropped update cannot stick. */
+const REPUBLISH_INTERVAL_MS = 15_000;
 const CLOSE_TIMEOUT_MS = 250;
 
 interface DiscordIpcOptions {
   retryDelay?: number;
   requestTimeout?: number;
+  coalesceDelay?: number;
+  heartbeatDelay?: number;
 }
 
 /** Syncs the current track to Discord. No IPC connection is opened without something to publish. */
@@ -95,6 +101,8 @@ class DiscordIpc {
   private published: DiscordActivity | null | undefined = null;
   private syncing: Promise<void> | null = null;
   private retry: ReturnType<typeof setTimeout> | null = null;
+  private pending: ReturnType<typeof setTimeout> | null = null;
+  private heartbeat: ReturnType<typeof setTimeout> | null = null;
   private readonly abort = new AbortController();
   private closed = false;
 
@@ -107,8 +115,21 @@ class DiscordIpc {
   refresh(): void {
     if (this.closed) return;
     this.desiredActivity = this.activity();
-    if (this.syncing || this.retry) return;
-    this.syncing = this.sync().finally(() => {
+    if (this.syncing || this.retry || this.pending) return;
+
+    // A track change touches several inputs in quick succession; publish the final
+    // state once instead of racing a burst of updates against Discord's limit.
+    this.pending = setTimeout(() => {
+      this.pending = null;
+      this.startSync();
+    }, this.options.coalesceDelay ?? COALESCE_DELAY_MS).unref();
+  }
+
+  private startSync(force = false): void {
+    // A scheduled reconnect owns the next attempt; a debounced refresh must not
+    // open a second connection ahead of the backoff.
+    if (this.closed || this.syncing || this.retry) return;
+    this.syncing = this.sync(force).finally(() => {
       this.syncing = null;
       const desired = this.desiredActivity;
       if ((this.client || desired !== null) && !this.matchesPublished(desired)) {
@@ -120,7 +141,11 @@ class DiscordIpc {
   async close(): Promise<void> {
     this.closed = true;
     if (this.retry) clearTimeout(this.retry);
+    if (this.pending) clearTimeout(this.pending);
+    if (this.heartbeat) clearTimeout(this.heartbeat);
     this.retry = null;
+    this.pending = null;
+    this.heartbeat = null;
     this.abort.abort();
     const client = this.client;
     this.client = null;
@@ -142,7 +167,32 @@ class DiscordIpc {
     return isDeepStrictEqual(desired, this.published);
   }
 
-  private async sync(): Promise<void> {
+  /** Publish again after an idle interval, ignoring the dedupe check. */
+  private republish(): void {
+    if (this.closed) return;
+    if (this.syncing || this.retry || this.pending) {
+      // A queued pass may end up deduped with no publish, which would leave the
+      // periodic repair chain dead; re-arm it instead of dropping it.
+      this.scheduleHeartbeat();
+      return;
+    }
+    const desired = this.desiredActivity;
+    // Re-sending an activity without timestamps would restart Discord's elapsed
+    // display, so only repair cards that show a progress bar.
+    if (desired == null || desired.timestamps === undefined) return;
+    this.startSync(true);
+  }
+
+  private scheduleHeartbeat(): void {
+    if (this.closed) return;
+    if (this.heartbeat) clearTimeout(this.heartbeat);
+    this.heartbeat = setTimeout(() => {
+      this.heartbeat = null;
+      this.republish();
+    }, this.options.heartbeatDelay ?? REPUBLISH_INTERVAL_MS).unref();
+  }
+
+  private async sync(force = false): Promise<void> {
     let client = this.client;
     try {
       if (!client) {
@@ -152,7 +202,8 @@ class DiscordIpc {
 
       while (!this.closed && this.client === client) {
         const activity = this.desiredActivity;
-        if (this.matchesPublished(activity)) return;
+        if (!force && this.matchesPublished(activity)) return;
+        force = false;
         const signal = AbortSignal.any([
           this.abort.signal,
           AbortSignal.timeout(this.options.requestTimeout ?? ACTIVITY_TIMEOUT_MS),
@@ -167,6 +218,7 @@ class DiscordIpc {
           await client.setActivity({ ...activity }, process.pid, { signal });
           this.published = snapshot;
         }
+        this.scheduleHeartbeat();
         this.logger.debug(
           { operation: activity === null ? "clear" : "publish" },
           "Discord acknowledged a Rich Presence update"
