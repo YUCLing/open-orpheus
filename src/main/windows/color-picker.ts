@@ -25,6 +25,7 @@ class ColorPickerWindow extends ManagedWindow {
         preload: join(import.meta.dirname, "color-picker.cjs"),
       },
     });
+    this.hideMenuBar();
     let finished = false;
     mountIpcHandlers<ColorPickerContract>(wnd.webContents, "picker", {
       initialValue: async () => initial ?? "#ffffff",
