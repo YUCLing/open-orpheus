@@ -219,7 +219,7 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
       player as unknown as ConstructorParameters<typeof DiscordPresence>[0],
       logger as unknown as ConstructorParameters<typeof DiscordPresence>[1],
       imageSize as unknown as ConstructorParameters<typeof DiscordPresence>[2],
-      options
+      { retryDelay: 15, coalesceDelay: 30, ...options }
     );
 
   beforeEach(async () => {
@@ -399,6 +399,130 @@ describe.runIf(process.platform === "linux")("Discord Rich Presence over local I
       end: now + 155,
     });
     replyToActivity(discord.activities()[2]);
+  });
+
+  it("coalesces a burst of state changes into a single publish", async () => {
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
+    player.applyDuration(180);
+    player.applyPosition(20);
+    player.applyPlaybackChange(PlaybackChange.Playing);
+    await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
+    discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
+    await waitFor(() => expect(discord.activities()).toHaveLength(1));
+    replyToActivity(discord.activities()[0]);
+    // Let the acknowledged sync settle before opening the burst.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    // Each event is delivered in its own task, but all land inside one window.
+    player.applyDuration(200);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    player.applyRate(1.5);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    player.applyPlaybackChange(PlaybackChange.Stalled);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    player.applyPlaybackChange(PlaybackChange.Playing);
+
+    await waitFor(() => expect(discord.activities()).toHaveLength(2));
+    expect(discord.activities()[1].payload.args?.activity).toMatchObject({
+      details: "Test song",
+      timestamps: { start: now - 14, end: now + 120 },
+    });
+    replyToActivity(discord.activities()[1]);
+
+    // The burst must not trail into more updates.
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(discord.activities()).toHaveLength(2);
+  });
+
+  it("re-publishes an idle activity so a dropped update cannot stick", async () => {
+    await presence.dispose();
+    presence = createPresence({ heartbeatDelay: 50 });
+
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
+    player.applyDuration(180);
+    player.applyPosition(20);
+    player.applyPlaybackChange(PlaybackChange.Playing);
+    await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
+    discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
+    await waitFor(() => expect(discord.activities()).toHaveLength(1));
+    replyToActivity(discord.activities()[0]);
+
+    // Nothing changed, yet the idle interval forces the same payload out again.
+    await waitFor(() => expect(discord.activities()).toHaveLength(2));
+    expect(discord.activities()[1].payload.args?.activity).toEqual(
+      discord.activities()[0].payload.args?.activity
+    );
+    replyToActivity(discord.activities()[1]);
+
+    // Periodic, not one-shot.
+    await waitFor(() => expect(discord.activities()).toHaveLength(3));
+    replyToActivity(discord.activities()[2]);
+  });
+
+  it("keeps the repair chain alive when a heartbeat lands inside the debounce", async () => {
+    await presence.dispose();
+    presence = createPresence({ heartbeatDelay: 50, coalesceDelay: 400 });
+
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
+    player.applyDuration(180);
+    player.applyPosition(20);
+    player.applyPlaybackChange(PlaybackChange.Playing);
+    await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
+    discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
+    await waitFor(() => expect(discord.activities()).toHaveLength(1));
+    replyToActivity(discord.activities()[0]);
+    // Let the acknowledged publish settle, so the heartbeat is armed and the next
+    // refresh really opens a debounce window.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // A refresh that reproduces the published payload: its sync dedupes and never
+    // schedules a heartbeat, so the blocked attempt must re-arm the chain itself.
+    player.applyDuration(180);
+
+    await waitFor(() => expect(discord.activities()).toHaveLength(2));
+    replyToActivity(discord.activities()[1]);
+  });
+
+  it("defers a debounced sync to the reconnect backoff after a drop", async () => {
+    await presence.dispose();
+    presence = createPresence({ retryDelay: 300, coalesceDelay: 50 });
+
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
+    player.applyDuration(180);
+    player.applyPosition(20);
+    player.applyPlaybackChange(PlaybackChange.Playing);
+    await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
+    discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
+    await waitFor(() => expect(discord.activities()).toHaveLength(1));
+    replyToActivity(discord.activities()[0]);
+    // Let the acknowledged publish settle so the next refresh really opens a window.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    // Open a coalescing window, then drop the connection before it fires.
+    player.applyDuration(200);
+    discord.handshakes()[0].socket.destroy();
+
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(discord.handshakes()).toHaveLength(1);
+
+    await waitFor(() => expect(discord.handshakes()).toHaveLength(2));
+  });
+
+  it("does not re-publish a paused card without timestamps", async () => {
+    await presence.dispose();
+    presence = createPresence({ heartbeatDelay: 50 });
+
+    player.setTrack({ id: "1", title: "Test song", artist: "", album: "" });
+    player.applyPlaybackChange(PlaybackChange.Paused);
+    await waitFor(() => expect(discord.handshakes()).toHaveLength(1));
+    discord.handshakes()[0].socket.write(sendFrame(1, { cmd: "DISPATCH", evt: "READY", data: {} }));
+    await waitFor(() => expect(discord.activities()).toHaveLength(1));
+    expect(discord.activities()[0].payload.args?.activity).not.toHaveProperty("timestamps");
+    replyToActivity(discord.activities()[0]);
+
+    // Re-sending it would restart Discord's elapsed-time display.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(discord.activities()).toHaveLength(1);
   });
 
   it("shrinks http artwork to the profile-card size", async () => {
