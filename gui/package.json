@@ -23,6 +23,7 @@
     "@sveltejs/vite-plugin-svelte": "^7.3.2",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.19.4",
+    "@typescript/lib-dom": "npm:modern-web-types@^0.10.0",
     "bits-ui": "^2.22.0",
     "clsx": "^2.1.1",
     "cookie": "^1.1.1",

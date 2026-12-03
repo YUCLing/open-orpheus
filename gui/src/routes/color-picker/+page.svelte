@@ -2,11 +2,13 @@
   import { getBridge } from "$lib/bridge";
   import type { Color, ColorPickerContract } from "@shared/contracts/color-picker-api";
   import iro from "@jaames/iro";
+  import Pipette from "@lucide/svelte/icons/pipette";
   import { onMount } from "svelte";
   import { Input } from "$lib/components/ui/input";
   import { Button } from "$lib/components/ui/button";
 
   const api = getBridge<ColorPickerContract>("picker");
+  const eyeDropper = new EyeDropper();
 
   let iroContainer: HTMLDivElement | undefined = $state();
   let iroPicker: iro.ColorPicker | undefined;
@@ -61,6 +63,19 @@
 <div class="flex h-screen w-screen flex-col items-center justify-evenly p-4">
   <div bind:this={iroContainer}></div>
   <div class="mt-4 flex w-full gap-2">
+    <Button
+      variant="ghost"
+      aria-label="拾取屏幕颜色"
+      onclick={async () => {
+        try {
+          const color = await eyeDropper.open();
+          if (!color.sRGBHex) return;
+          hexColor = color.sRGBHex;
+        } catch {
+          /* empty */
+        }
+      }}><Pipette /></Button
+    >
     <Input type="text" bind:value={hexColor} onblur={applyNow} spellcheck={false} />
     <Button
       onclick={() => {
