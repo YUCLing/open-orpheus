@@ -1,15 +1,18 @@
 import type { BaseWindow, BrowserWindow } from "electron";
 
 import {
+  decorateWindowTitle,
+  drainWindowCallbacks,
   forgetWindowState as nativeForgetWindowState,
   layerShellVersion as nativeLayerShellVersion,
+  onLayerShellRoleRefused,
   setInputRegion as nativeSetInputRegion,
   setWindowLayerShell,
   setWindowLayerShellSize,
   transferWindowState as nativeTransferWindowState,
   validateLayerShellOptions,
-} from "@open-orpheus/window";
-import type { LayerShellOptions } from "@open-orpheus/window";
+} from "./bindings";
+import type { LayerShellOptions } from "./bindings";
 
 import type { InputRegion } from "@shared/types/input-region";
 
@@ -24,11 +27,7 @@ import { isWayland } from "../util/platform";
  * native layer keys its state on that id, which is why it can be registered
  * before the window — and therefore its surface — exists.
  */
-export {
-  decorateWindowTitle,
-  drainWindowCallbacks,
-  onLayerShellRoleRefused,
-} from "@open-orpheus/window";
+export { decorateWindowTitle, drainWindowCallbacks, onLayerShellRoleRefused };
 export type { LayerShellOptions };
 
 /** The layer-shell version advertised by a live compositor, or `null`. */

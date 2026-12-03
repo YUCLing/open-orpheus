@@ -1,6 +1,6 @@
 import { Display, screen } from "electron";
-import { getUniqueDisplayId } from "@open-orpheus/window";
 
+import { getUniqueDisplayId } from "../window/bindings";
 import { isX11 } from "./platform";
 
 export function getDisplayUniqueId(display: Display): string {

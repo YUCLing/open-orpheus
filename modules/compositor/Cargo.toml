@@ -1,0 +1,17 @@
+[package]
+authors = ["YUCLing <luotianyi@luotianyi.me>"]
+edition = "2024"
+name = "compositor"
+version = "0.1.0"
+
+[lib]
+crate-type = ["cdylib"]
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2.182"
+napi.workspace = true
+napi-derive.workspace = true
+sighook = "0.10.0"
+
+[build-dependencies]
+napi-build = "2"

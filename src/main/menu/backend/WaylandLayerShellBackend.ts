@@ -2,11 +2,10 @@ import { screen } from "electron";
 import type { Display } from "electron";
 
 import {
-  LayerShellLayer,
   isWindowKeyboardFocused,
   isWindowWaylandPopup,
   type LayerShellOptions,
-} from "@open-orpheus/window";
+} from "../../window/bindings";
 import { toError } from "@shared/util";
 import type { MenuSurfaceConfig, MenuSurfaceId, MenuUpdate } from "@shared/types/menu-surface";
 
@@ -213,7 +212,7 @@ export class WaylandLayerShellBackend implements MenuBackend {
 
     return {
       namespace: MENU_NAMESPACE,
-      layer: LayerShellLayer.Overlay,
+      layer: "Overlay",
       output: display.id,
       anchorTop: openBelow,
       anchorBottom: !openBelow,

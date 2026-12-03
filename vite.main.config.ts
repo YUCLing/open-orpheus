@@ -25,6 +25,7 @@ export default defineConfig({
         "@silvia-odwyer/photon-node",
         "@open-orpheus/database",
         "@open-orpheus/window",
+        "@open-orpheus/compositor",
         "@open-orpheus/ui",
         "@open-orpheus/dbus",
         "@open-orpheus/system-win32",

@@ -5,7 +5,7 @@ const hoisted = vi.hoisted(() => ({
   policy: vi.fn(() => true),
 }));
 
-vi.mock("@open-orpheus/window", () => ({
+vi.mock("../../src/main/window/bindings", () => ({
   getPopupCapability: () => hoisted.capability,
   setWindowPopupPolicy: hoisted.policy,
 }));

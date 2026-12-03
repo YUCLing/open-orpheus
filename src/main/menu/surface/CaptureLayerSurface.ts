@@ -1,10 +1,6 @@
 import { screen } from "electron";
 
-import {
-  captureCursorEnter,
-  getWindowOutputDisplayId,
-  LayerShellLayer,
-} from "@open-orpheus/window";
+import { captureCursorEnter, getWindowOutputDisplayId } from "../../window/bindings";
 import { LAYER_CAPTURE_TIMEOUT_MS } from "../constants";
 import { LayerCaptureWindow } from "../../window";
 
@@ -52,7 +48,7 @@ export class CaptureLayerSurface {
       },
       {
         namespace: CAPTURE_NAMESPACE,
-        layer: LayerShellLayer.Overlay,
+        layer: "Overlay",
         anchorTop: true,
         anchorBottom: true,
         anchorLeft: true,

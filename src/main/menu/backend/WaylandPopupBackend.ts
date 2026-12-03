@@ -3,7 +3,7 @@ import { screen } from "electron";
 import { ManagedWindow } from "../../window";
 import { toError } from "@shared/util";
 import type { MenuSurfaceConfig, MenuSurfaceId, MenuUpdate } from "@shared/types/menu-surface";
-import { isWindowWaylandPopup } from "@open-orpheus/window";
+import { isWindowWaylandPopup } from "../../window/bindings";
 
 import { CHILD_OPEN_TIMEOUT_MS, SURFACE_BLUR_DISMISS_MS } from "../constants";
 import { registerNativeWaylandPopup } from "../native-popup";

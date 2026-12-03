@@ -86,10 +86,17 @@ pub struct Rect {
     pub h: i32,
 }
 
+/// Whether the session's display server is Wayland.
+///
+/// The answer comes from an intercepted connection, so it is `false` until the
+/// display-server hooks have seen one.
+#[napi]
 pub fn is_wayland() -> bool {
     wayland::is_wayland()
 }
 
+/// Whether the session's display server is X11.
+#[napi]
 pub fn is_x11() -> bool {
     x11::is_x11()
 }

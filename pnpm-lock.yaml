@@ -223,9 +223,6 @@ importers:
       '@open-orpheus/ui':
         specifier: workspace:*
         version: link:modules/ui
-      '@open-orpheus/window':
-        specifier: workspace:*
-        version: link:modules/window
       '@silvia-odwyer/photon-node':
         specifier: ^0.3.4
         version: 0.3.4
@@ -390,6 +387,9 @@ importers:
       '@napi-rs/cross-toolchain-x64-target-x86_64':
         specifier: ^1.0.5
         version: 1.0.5
+      '@open-orpheus/compositor':
+        specifier: workspace:*
+        version: link:modules/compositor
       '@open-orpheus/dbus':
         specifier: workspace:*
         version: link:modules/dbus
@@ -399,6 +399,9 @@ importers:
       '@open-orpheus/system-win32':
         specifier: workspace:*
         version: link:modules/sys-win32
+      '@open-orpheus/window':
+        specifier: workspace:*
+        version: link:modules/window
 
   gui:
     devDependencies:
@@ -490,6 +493,27 @@ importers:
   modules/audio-effect: {}
 
   modules/av3a:
+    devDependencies:
+      '@emnapi/core':
+        specifier: ^1.11.3
+        version: 1.11.3
+      '@emnapi/runtime':
+        specifier: ^1.11.3
+        version: 1.11.3
+      '@napi-rs/cli':
+        specifier: ^3.11.1
+        version: 3.11.1(@emnapi/core@1.11.3)(@emnapi/runtime@1.11.3)(@napi-rs/cross-toolchain-arm64-target-aarch64@1.0.5)(@napi-rs/cross-toolchain-x64-target-x86_64@1.0.5)(@types/node@24.19.4)
+      '@tybys/wasm-util':
+        specifier: ^0.10.5
+        version: 0.10.5
+      '@types/node':
+        specifier: ^24.19.4
+        version: 24.19.4
+      typescript:
+        specifier: 'catalog:'
+        version: 6.0.3
+
+  modules/compositor:
     devDependencies:
       '@emnapi/core':
         specifier: ^1.11.3

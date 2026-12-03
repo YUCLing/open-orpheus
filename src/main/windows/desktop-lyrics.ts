@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { BrowserWindow, screen } from "electron";
 import type { BrowserWindowConstructorOptions } from "electron";
 import photon from "@silvia-odwyer/photon-node";
-import { dragWindow } from "@open-orpheus/window";
+import { dragWindow } from "../window/bindings";
 
 import {
   DesktopLyricsPlayInfo,

@@ -1,6 +1,6 @@
 import type { BrowserWindow } from "electron";
 
-import { isWindowActivated, isWindowPointerInside, latestWindowPress } from "@open-orpheus/window";
+import { isWindowActivated, isWindowPointerInside, latestWindowPress } from "../window/bindings";
 
 import { ManagedWindow } from "../window";
 import { TOUCH_ANCHOR_MAX_AGE_MS } from "./constants";

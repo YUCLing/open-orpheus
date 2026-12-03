@@ -10,8 +10,8 @@ import started from "electron-squirrel-startup";
 // Setup logger as early as possible
 import logger from "./main/logger";
 
-// We want to hook Wayland connections as early as possible.
-import "@open-orpheus/window";
+// We want to hook compositor connections as early as possible.
+import "./main/window/bindings";
 
 // Handle errors as early as possible
 import "./main/error";

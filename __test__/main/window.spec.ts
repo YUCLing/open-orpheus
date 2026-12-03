@@ -72,10 +72,8 @@ const hoisted = vi.hoisted(() => {
 
 vi.mock("node:os", () => ({ default: { platform: hoisted.platform } }));
 
-vi.mock("@open-orpheus/window", () => ({
-  DesktopEnvironment: { Wayland: 0, X11: 1, Windows: 2, Darwin: 3, Unknown: 4 },
-  LayerShellLayer: { Background: 0, Bottom: 1, Top: 2, Overlay: 3 },
-  getDesktopEnvironment: hoisted.desktop,
+vi.mock("../../src/main/window/bindings", () => ({
+  getCompositor: () => (hoisted.desktop() === 0 ? 1 : hoisted.desktop() === 1 ? 2 : 3),
   setInputRegion: hoisted.setInputRegion,
   setWindowLayerShell: hoisted.setWindowLayerShell,
   transferWindowState: hoisted.transferWindowState,
@@ -256,7 +254,7 @@ import {
 } from "../../src/main/window";
 // Application-wide hooks live outside the barrel so the classes stay importable.
 import "../../src/main/window/bootstrap";
-import { LayerShellLayer } from "@open-orpheus/window";
+import type { LayerShellOptions } from "../../src/main/window/bindings";
 import type AppMenu from "../../src/main/menu";
 
 const WAYLAND = 0;
@@ -838,9 +836,9 @@ describe("switchWindowPolicy", () => {
 });
 
 describe("ManagedWindow layer shell", () => {
-  const options = {
+  const options: LayerShellOptions = {
     namespace: "open-orpheus-test",
-    layer: LayerShellLayer.Overlay,
+    layer: "Overlay",
     anchorTop: true,
     anchorBottom: true,
     anchorLeft: true,

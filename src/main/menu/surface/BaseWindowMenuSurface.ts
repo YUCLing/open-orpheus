@@ -1,8 +1,8 @@
 import { join } from "node:path";
 
 import { BaseWindow, screen, WebContentsView } from "electron";
-import { forgetWindowState } from "@open-orpheus/window";
-import type { LayerShellOptions } from "@open-orpheus/window";
+import { forgetWindowState } from "../../window/bindings";
+import type { LayerShellOptions } from "../../window/bindings";
 
 import type { Mount } from "@shared/bridge/hub";
 import type { InputRegionContract } from "@shared/contracts/input-region-api";

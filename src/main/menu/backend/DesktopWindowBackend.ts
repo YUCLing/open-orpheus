@@ -1,5 +1,5 @@
 import { screen } from "electron";
-import { getCursorPosition } from "@open-orpheus/window";
+import { getCursorPosition } from "../../window/bindings";
 import { toError } from "@shared/util";
 import type { MenuSurfaceConfig, MenuSurfaceId, MenuUpdate } from "@shared/types/menu-surface";
 

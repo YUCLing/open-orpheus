@@ -1,6 +1,6 @@
 import type { BrowserWindow } from "electron";
 import Emittery from "emittery";
-import { cancelWindowTouch, captureWindowTouch, getPopupCapability } from "@open-orpheus/window";
+import { cancelWindowTouch, captureWindowTouch, getPopupCapability } from "../window/bindings";
 import { layerShellVersion, ManagedWindow } from "../window";
 import { isWayland } from "../util/platform";
 

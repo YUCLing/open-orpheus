@@ -5,7 +5,7 @@ import type { BrowserWindowConstructorOptions } from "electron";
 import photon from "@silvia-odwyer/photon-node";
 import psd from "@webtoon/psd";
 import { DOMParser, Element } from "@xmldom/xmldom";
-import { dragWindow } from "@open-orpheus/window";
+import { dragWindow } from "../window/bindings";
 
 import { guiUrl, mainWindow, ManagedWindow, OnDemandWindow, switchWindowPolicy } from "../window";
 import { sendIfAlive } from "../util/send";
