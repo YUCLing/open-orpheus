@@ -65,6 +65,7 @@
   <div class="mt-4 flex w-full gap-2">
     <Button
       variant="ghost"
+      aria-label="拾取屏幕颜色"
       onclick={async () => {
         try {
           const color = await eyeDropper.open();
