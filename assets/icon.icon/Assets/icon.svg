@@ -7,13 +7,40 @@
    viewBox="0 0 33.867 33.867"
    version="1.1"
    id="svg1"
+   inkscape:version="1.4.4 (dcaf3e7d9e, 2026-05-05)"
+   sodipodi:docname="open-orpheus-icon.svg"
+   inkscape:export-filename="open-orpheus-icon-exported.svg"
+   inkscape:export-xdpi="192"
+   inkscape:export-ydpi="192"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
    xmlns:xlink="http://www.w3.org/1999/xlink"
    xmlns="http://www.w3.org/2000/svg"
    xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview1"
+     pagecolor="#ffffff"
+     bordercolor="currentColor"
+     borderopacity="0.25"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="px"
+     inkscape:zoom="8.00000002111"
+     inkscape:cx="67.8749998209"
+     inkscape:cy="50.4374998669"
+     inkscape:window-width="2048"
+     inkscape:window-height="1208"
+     inkscape:window-x="0"
+     inkscape:window-y="0"
+     inkscape:window-maximized="1"
+     inkscape:current-layer="layer3" />
   <defs
      id="defs1">
     <linearGradient
-       id="linearGradient9556">
+       id="linearGradient9556"
+       inkscape:collect="always">
       <stop
          style="stop-color:#000000;stop-opacity:1;"
          offset="0.40000001"
@@ -28,59 +55,479 @@
          id="stop9560" />
     </linearGradient>
     <linearGradient
+       id="linearGradient2"
+       inkscape:collect="always">
+      <stop
+         style="stop-color:#e5022c;stop-opacity:1;"
+         offset="0"
+         id="stop2" />
+      <stop
+         style="stop-color:#ff5c7a;stop-opacity:1;"
+         offset="0.70044661"
+         id="stop3" />
+    </linearGradient>
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient2"
+       id="linearGradient3"
+       x1="58.089573"
+       y1="168.73579"
+       x2="40.33543"
+       y2="142.4142"
+       gradientUnits="userSpaceOnUse" />
+    <meshgradient
+       inkscape:collect="always"
+       id="meshgradient32"
+       gradientUnits="userSpaceOnUse"
+       x="38.07996"
+       y="144.44244"
+       type="coons">
+      <meshrow
+         id="meshrow9522">
+        <meshpatch
+           id="meshpatch9522">
+          <stop
+             path="c 1.43823,-1.43823  3.0855,-2.54003  4.84401,-3.3054"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9522" />
+          <stop
+             path="c 1.69703,4.20123  2.36888,8.13291  2.66404,9.66347"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9523" />
+          <stop
+             path="c -2.87521,0.358063  -7.27622,-4.23857  -9.83103,-3.4065"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9524" />
+          <stop
+             path="c 0.640074,-1.05084  1.41443,-2.04291  2.32298,-2.95157"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9525" />
+        </meshpatch>
+        <meshpatch
+           id="meshpatch9525">
+          <stop
+             path="c 1.98505,-0.863962  4.11184,-1.29922  6.23969,-1.30578"
+             id="stop9526" />
+          <stop
+             path="c -0.00367217,1.36295  -0.661616,9.73157  -0.336794,10.8626"
+             style="stop-color:#969696;stop-opacity:1"
+             id="stop9527" />
+          <stop
+             path="c -1.36143,-0.282277  -1.59925,-0.683285  -3.23886,0.10665"
+             style="stop-color:#969696;stop-opacity:1"
+             id="stop9528" />
+        </meshpatch>
+        <meshpatch
+           id="meshpatch9528">
+          <stop
+             path="c 2.1172,-0.00652573  4.23547,0.411361  6.21623,1.25366"
+             id="stop9529" />
+          <stop
+             path="c -0.90014,2.74861  -2.99765,8.80989  -3.47475,10.3667"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9530" />
+          <stop
+             path="c -1.32454,-0.957295  -1.61731,-0.399213  -3.07827,-0.75776"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9531" />
+        </meshpatch>
+        <meshpatch
+           id="meshpatch9531">
+          <stop
+             path="c 1.804,0.767131  3.49395,1.8863  4.96517,3.35752"
+             id="stop9532" />
+          <stop
+             path="c 0.908639,0.908639  1.68299,1.90071  2.32306,2.95156"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9533" />
+          <stop
+             path="c -2.90492,-0.672795  -7.52527,4.23443  -10.763,4.05762"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9534" />
+        </meshpatch>
+      </meshrow>
+      <meshrow
+         id="meshrow9534">
+        <meshpatch
+           id="meshpatch9534">
+          <stop
+             path="c 1.75074,7.09808  0.220985,4.45504  0.748943,10.1526"
+             id="stop9535" />
+          <stop
+             path="c -3.95355,-0.516045  -9.04006,-2.24702  -12.6732,-2.90095"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9536" />
+          <stop
+             path="c -0.575439,-3.6302  0.122273,-7.42309  2.09323,-10.6582"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9537" />
+        </meshpatch>
+        <meshpatch
+           id="meshpatch9537">
+          <stop
+             path="c 0.880697,4.72784  1.3458,6.33348  0.465981,10.365"
+             id="stop9538" />
+          <stop
+             path="c -1.39714,0.374754  -1.70153,-0.304363  -2.95589,-0.10575"
+             style="stop-color:#969696;stop-opacity:1"
+             id="stop9539" />
+        </meshpatch>
+        <meshpatch
+           id="meshpatch9539">
+          <stop
+             path="c -0.440072,5.40121  0.248426,6.17219  0.918358,9.88023"
+             id="stop9540" />
+          <stop
+             path="c -1.13128,0.20256  -2.26294,-0.301197  -3.53065,-0.272994"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9541" />
+        </meshpatch>
+        <meshpatch
+           id="meshpatch9541">
+          <stop
+             path="c 1.97086,3.23569  2.66856,7.02861  2.09313,10.6588"
+             id="stop9542" />
+          <stop
+             path="c -3.80056,0.255202  -7.80439,3.16895  -11.9378,3.27905"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9543" />
+        </meshpatch>
+      </meshrow>
+      <meshrow
+         id="meshrow9543">
+        <meshpatch
+           id="meshpatch9543">
+          <stop
+             path="c -0.432261,3.04082  -2.62641,5.55039  -3.4131,9.05918"
+             id="stop9544" />
+          <stop
+             path="c -1.7585,-0.765364  -3.40577,-1.86716  -4.84399,-3.3054"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9545" />
+          <stop
+             path="c -2.44189,-2.44189  -3.91395,-5.48635  -4.41611,-8.65473"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9546" />
+        </meshpatch>
+        <meshpatch
+           id="meshpatch9546">
+          <stop
+             path="c -0.0739117,3.64057  -0.139078,6.59699  -0.129217,10.26"
+             id="stop9547" />
+          <stop
+             path="c -2.12787,-0.00655865  -4.25466,-0.44182  -6.23978,-1.30657"
+             style="stop-color:#969696;stop-opacity:1"
+             id="stop9548" />
+        </meshpatch>
+        <meshpatch
+           id="meshpatch9548">
+          <stop
+             path="c 0.584701,3.23633  2.17969,4.50285  2.55638,8.73298"
+             id="stop9549" />
+          <stop
+             path="c -1.98076,0.842304  -4.09904,1.2602  -6.21625,1.25403"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9550" />
+        </meshpatch>
+        <meshpatch
+           id="meshpatch9550">
+          <stop
+             path="c -0.502235,3.16839  -1.9743,6.21284  -4.41619,8.65468"
+             id="stop9551" />
+          <stop
+             path="c -1.47122,1.47122  -3.16116,2.59039  -4.96518,3.35735"
+             style="stop-color:#000000;stop-opacity:1"
+             id="stop9552" />
+        </meshpatch>
+      </meshrow>
+    </meshgradient>
+    <linearGradient
+       inkscape:collect="always"
        xlink:href="#linearGradient9556"
        id="linearGradient9557"
-       x1="33.4687080383"
-       y1="155.574996948"
-       x2="64.9563064575"
-       y2="155.574996948"
+       x1="33.468708"
+       y1="155.575"
+       x2="64.956306"
+       y2="155.575"
        gradientUnits="userSpaceOnUse" />
+    <linearGradient
+       inkscape:collect="always"
+       xlink:href="#linearGradient9556"
+       id="linearGradient9566"
+       gradientUnits="userSpaceOnUse"
+       x1="33.468708"
+       y1="155.575"
+       x2="64.956306"
+       y2="155.575" />
   </defs>
   <g
+     inkscape:groupmode="layer"
+     id="layer3"
+     inkscape:label="Layer 3">
+    <circle
+       cx="49.2125091553"
+       cy="155.574996948"
+       r="15.7438011169"
+       id="circle2892"
+       style="display:none;opacity:0.2;fill:none;fill-opacity:1;stroke:currentColor;stroke-width:0.261937;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new"
+       inkscape:label="app-icon-circle"
+       transform="translate(-32.2791669999,-138.64166)" />
+  </g>
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
      id="layer1"
      transform="translate(-32.2791669999,-138.64166)"
      style="display:inline">
     <g
        id="g9564"
+       inkscape:label="vinyl"
        transform="rotate(135.09629,49.212509,155.575)">
       <path
          id="circle9560"
          style="display:inline;opacity:1;fill:url(#linearGradient9557);stroke:none;stroke-width:0.79375;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;enable-background:new"
+         inkscape:label="bg"
          d="M 64.95631,155.575 A 15.743801,15.743801 0 0 1 49.212509,171.3188 15.743801,15.743801 0 0 1 33.468708,155.575 15.743801,15.743801 0 0 1 49.212509,139.8312 15.743801,15.743801 0 0 1 64.95631,155.575 Z" />
       <g
          id="g9563"
+         inkscape:label="rings"
          style="opacity:0.5;stroke:#646464;stroke-opacity:1">
         <path
            id="circle9561"
            style="display:inline;opacity:1;fill:none;stroke:#646464;stroke-width:0.529167;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;enable-background:new"
+           inkscape:label="ring"
            d="M 62.332526,155.575 A 13.120025,13.120025 0 0 1 49.212502,168.69502 13.120025,13.120025 0 0 1 36.092477,155.575 13.120025,13.120025 0 0 1 49.212502,142.45497 13.120025,13.120025 0 0 1 62.332526,155.575 Z" />
         <path
            id="circle9562"
            style="display:inline;opacity:1;fill:none;stroke:#646464;stroke-width:0.529167;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;enable-background:new"
+           inkscape:label="ring"
            d="M 59.708521,155.575 A 10.496019,10.496019 0 0 1 49.212502,166.07102 10.496019,10.496019 0 0 1 38.716482,155.575 10.496019,10.496019 0 0 1 49.212502,145.07898 10.496019,10.496019 0 0 1 59.708521,155.575 Z" />
-        <path
-           id="circle9563"
-           style="display:inline;opacity:1;fill:none;stroke:#646464;stroke-width:0.529167;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;enable-background:new"
-           d="m 57.068315,155.575 a 7.855813,7.855813 0 0 1 -7.855813,7.85581 7.855813,7.855813 0 0 1 -7.855814,-7.85581 7.855813,7.855813 0 0 1 7.855814,-7.85582 7.855813,7.855813 0 0 1 7.855813,7.85582 z" />
       </g>
       <path
          id="circle9564"
-         style="display:inline;opacity:1;fill:#e5022c;stroke:#323232;stroke-width:0.529167;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;enable-background:new"
-         d="m 54.431659,155.575 a 5.2191572,5.2191572 0 0 1 -5.219157,5.21915 5.2191572,5.2191572 0 0 1 -5.219158,-5.21915 5.2191572,5.2191572 0 0 1 5.219158,-5.21916 5.2191572,5.2191572 0 0 1 5.219157,5.21916 z" />
+         style="display:inline;opacity:1;fill:#e5022c;stroke:#323232;stroke-width:0.784564;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;enable-background:new"
+         inkscape:label="center"
+         d="m 56.9506421228,155.574782539 a 7.73813164272,7.73813164272 0 0 1 -7.7381313462,7.738120968 7.73813164272,7.73813164272 0 0 1 -7.7381328288,-7.738120968 7.73813164272,7.73813164272 0 0 1 7.7381328288,-7.738135794 7.73813164272,7.73813164272 0 0 1 7.7381313462,7.738135794 z" />
     </g>
     <g
        id="g9565"
+       inkscape:label="note"
        transform="rotate(135.09629,49.212509,155.575)">
       <path
-         id="circle9565"
-         style="display:inline;opacity:1;fill:none;stroke:#f28196;stroke-width:2.64583;stroke-linecap:round;stroke-linejoin:round"
+         id="circle1"
+         style="display:inline;opacity:1;fill:none;stroke:#f28196;stroke-width:2.64586;stroke-linecap:round;stroke-linejoin:round"
+         inkscape:label="footer"
          transform="rotate(-135.09629)"
-         d="m -141.00813,-75.452896 a 3.6719062,3.6719062 0 0 1 -3.67191,3.671906 3.6719062,3.6719062 0 0 1 -3.6719,-3.671906 3.6719062,3.6719062 0 0 1 3.6719,-3.671906 3.6719062,3.6719062 0 0 1 3.67191,3.671906 z" />
+         d="m -140.789718628,-75.4527282715 a 3.89016723633,3.89016723633 0 0 1 -3.890167236,3.8901672363 3.89016723633,3.89016723633 0 0 1 -3.890167237,-3.8901672363 3.89016723633,3.89016723633 0 0 1 3.890167237,-3.8901672363 3.89016723633,3.89016723633 0 0 1 3.890167236,3.8901672363 z" />
       <path
          style="baseline-shift:baseline;display:inline;overflow:visible;opacity:1;vector-effect:none;fill:#f28196;stroke-linecap:round;enable-background:accumulate;stop-color:#000000;stop-opacity:1"
-         d="m 55.957031,140.05078 -6.898437,0.42383 2.447265,14.54492 c 0.120819,0.72056 0.80288,1.20674 1.523438,1.08594 0.720555,-0.12082 1.206741,-0.80288 1.085937,-1.52344 l -1.958984,-11.64648 3.949139,-1.27542 c 1.259375,-0.49984 1.512474,-1.12332 1.841374,-1.8525 -0.888695,0.14726 -1.260555,0.19788 -1.989732,0.24315 z"
+         d="m 33.4642978254,161.455539639 5.1853114189,4.569530655 8.5341291911,-12.029648488 c 0.4230804787,-0.595656657 0.283183615,-1.421493849 -0.3124582128,-1.844586373 -0.5956538213,-0.423076241 -1.4214945571,-0.283184321 -1.8445856603,0.312461747 l -6.8339164256,9.632014378 -3.6974931871,-1.884393576 c -1.2448536907,-0.534981032 -1.8642476293,-0.272040805 -2.6119464442,0.01225686 0.7334108533,0.523041902 1.032530649,0.749690511 1.58095932,1.232364797 z"
          id="path9565"
-         transform="rotate(-135.09629,49.212509,155.575)" />
+         sodipodi:nodetypes="ccccccccc"
+         inkscape:label="body" />
     </g>
   </g>
+  <g
+     inkscape:groupmode="layer"
+     id="layer2"
+     inkscape:label="Layer 2">
+    <g
+       id="g21"
+       style="display:none"
+       transform="translate(-32.2791669999,-138.64166)">
+      <circle
+         cx="49.2125091553"
+         cy="155.574996948"
+         r="15.7438011169"
+         id="circle2"
+         style="display:none;opacity:1;fill:url(#linearGradient3);fill-opacity:1;stroke:none;stroke-width:0.261937;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new"
+         inkscape:label="bg" />
+      <path
+         sodipodi:type="spiral"
+         style="display:none;fill:none;fill-rule:evenodd;stroke:#e4e1e1;stroke-width:4;stroke-dasharray:none;stroke-opacity:1"
+         id="path4"
+         sodipodi:cx="64.7002716064"
+         sodipodi:cy="65.4073791504"
+         sodipodi:expansion="0.800000011921"
+         sodipodi:revolution="2"
+         sodipodi:radius="25.1060256958"
+         sodipodi:argument="-15.5879764557"
+         sodipodi:t0="0.148000001907"
+         d="m 66.8657187414,60.4116386097 c 4.3083646615,0.012020306 6.6811470183,4.71661575 5.9876125415,8.5297550825 -1.0658914575,5.8604046039 -7.4594588467,8.8883828662 -12.9310434821,7.4889132474 C 52.6056660922,74.5589313737 48.9167058164,66.4487591587 50.9853965082,59.4625473989 53.5642591152,50.7534250815 63.3422238014,46.4220082621 71.7569158346,49.1275249428 81.8081774841,52.359236329 86.7632456824,63.7521317237 83.4473718867,73.5334726216 79.599076886,84.88537791 66.6388113978,90.4472890322 55.5389255479,86.542832966 45.5396556336,83.0255256168 39.182114637,72.8968537699 39.7747528501,62.4022101091"
+         transform="matrix(-0.33651533,0,0,0.33651533,68.958895,136.07)" />
+      <path
+         style="display:none;opacity:1;fill:none;fill-opacity:1;stroke:#e4e1e1;stroke-width:1.05833;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1"
+         d="m 52.554981,144.19986 c -3.200322,-1.33358 -3.555254,-1.19719 -4.295183,1.46128 3.25597,3.29459 7.221019,8.75557 7.308493,11.32247 0.205222,3.6173 -1.934188,7.02575 -5.299096,8.20938 -3.735281,1.31391 -8.09661,-0.55776 -9.39162,-4.37785 -1.115842,-3.29157 0.551614,-7.12545 3.934018,-8.21297 2.831673,-0.91045 6.122108,0.54714 6.989934,3.47789 0.696147,2.35097 -0.545245,5.08016 -3.007401,5.70991 -1.841271,0.47094 -3.992805,-0.54802 -4.351494,-2.52013 -0.233385,-1.28318 0.565093,-2.86635 2.014924,-2.8704"
+         id="path6"
+         sodipodi:nodetypes="cccssssssc" />
+      <path
+         id="path8"
+         style="display:none;fill:none;fill-rule:evenodd;stroke:#e4e1e1;stroke-width:1.34606;stroke-linecap:round;stroke-linejoin:round"
+         d="m 48.823516,158.89786 c 0.649536,-2.52528 -1.715536,-2.16321 -2.321454,-1.74872 -1.207843,0.82624 -0.719066,2.49003 -0.483762,3.08368 0.706362,1.78246 2.907479,2.35409 4.555518,1.57423 2.180548,-1.03184 2.855431,-3.79558 1.785147,-5.86569 -1.32611,-2.56492 -4.635869,-3.34018 -7.104649,-1.99391 -2.937214,1.6017 -3.810163,5.44035 -2.199288,8.29096 1.864296,3.29906 6.216512,4.26733 9.435822,2.40107 3.651854,-2.117 4.713343,-6.96941 2.599394,-10.54669 -0.551874,-0.9339 -2.883491,-3.66049 -3.525739,-5.36624 -0.847473,-2.25081 1.531149,-4.4992 3.953697,-2.23874"
+         sodipodi:nodetypes="csssssssssc" />
+      <path
+         sodipodi:type="spiral"
+         style="display:none;fill:none;fill-rule:evenodd;stroke:#e4e1e1;stroke-width:4;stroke-dasharray:none;stroke-opacity:1"
+         id="path9"
+         sodipodi:cx="64.7002716064"
+         sodipodi:cy="65.4073791504"
+         sodipodi:expansion="1.5"
+         sodipodi:revolution="2"
+         sodipodi:radius="25.1060256958"
+         sodipodi:argument="-15.5879764557"
+         sodipodi:t0="0.159999996424"
+         d="m 65.5535149063,64.0458594827 c 1.7598796402,-0.1431310086 2.6232178459,1.9340879647 2.3835222396,3.3899505273 -0.5037050223,3.0594022819 -4.0309766357,4.3243556523 -6.7367708768,3.5565249256 C 56.6505666468,69.7012540713 54.8984881461,64.3618165471 56.3754558885,60.1903460053 58.5785123917,53.968148295 66.0233196379,51.667977321 71.8486712916,54.0006833519 79.91040132,57.2289255894 82.8107046241,67.0315028947 79.49641195,74.6798912644 75.1392179157,84.7349815818 62.7533182723,88.2824197003 53.1270301739,83.8747914719 44.8510115577,80.0854166996 39.7641003583,71.4089142481 39.7747528501,62.4022101091"
+         transform="matrix(-0.42306052,0,0,0.42306052,75.717633,127.9539)" />
+      <path
+         id="path10"
+         style="display:none;fill:none;fill-rule:evenodd;stroke:#e4e1e1;stroke-width:1.69224;stroke-linecap:round;stroke-linejoin:round"
+         d="m 46.876517,156.58868 c -1.38222,0.30615 -1.78431,1.99516 -1.298413,3.16016 0.795621,1.90761 3.2047,2.40492 4.934403,1.52146 2.439539,-1.246 3.03667,-4.42449 1.744504,-6.70863 -1.683481,-2.97587 -5.648299,-3.67352 -8.482873,-1.96755 -3.514667,2.11526 -4.313083,6.87413 -2.190596,10.2571 2.544075,4.05493 8.101164,4.95429 12.031345,2.41365 4.596121,-2.97114 5.764436,-9.44461 2.636686,-13.80558 -0.386277,-0.53858 -0.663041,-1.37919 -3.994549,-3.30452 -1.642747,-0.94937 -2.108014,-3.82349 2.183972,-3.68856"
+         sodipodi:nodetypes="cssssssssc" />
+      <g
+         id="g20"
+         transform="translate(2.564008e-4,-7.6489196e-4)"
+         style="display:none">
+        <g
+           id="g19"
+           transform="translate(-0.41935249,0.05477249)">
+          <path
+             d="m 46.181161,154.23916 a 7.2730718,7.2730718 0 0 1 2.465999,-2.2655 1.7539563,1.7539563 0 0 0 -1.585949,-1.00562 1.7539563,1.7539563 0 0 0 -1.754415,1.7539 1.7539563,1.7539563 0 0 0 0.874365,1.51722 z"
+             style="opacity:1;fill:none;stroke:#ffffff;stroke-width:1.05833;stroke-linecap:round;stroke-linejoin:round;stroke-opacity:1"
+             id="path18" />
+          <path
+             id="path13"
+             style="opacity:1;fill:none;stroke:#ffffff;stroke-width:1.05833;stroke-linecap:round;stroke-linejoin:round;stroke-opacity:1"
+             d="M 54.199016,151.32461 A 7.2730718,7.2730718 0 0 0 47.061467,145.449 v 0 a 7.2730718,7.2730718 0 0 0 -7.273458,7.27294 7.2730718,7.2730718 0 0 0 5.277198,6.99389" />
+        </g>
+        <g
+           id="g12"
+           transform="translate(4.7217822,5.6527772)">
+          <circle
+             style="opacity:1;fill:none;fill-opacity:1;stroke:#ffffff;stroke-width:1.05833;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1"
+             id="path11"
+             cx="47.0609817505"
+             cy="152.721893311"
+             r="7.2730717659" />
+          <circle
+             style="opacity:1;fill:none;fill-opacity:1;stroke:#ffffff;stroke-width:1.05833;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1"
+             id="path12"
+             cx="47.0609817505"
+             cy="152.721893311"
+             r="1.7539563179" />
+        </g>
+      </g>
+    </g>
+    <g
+       id="g22"
+       transform="rotate(135.09629,61.7183336178,79.5848188655)"
+       style="display:none">
+      <g
+         id="g9552"
+         inkscape:label="vinyl">
+        <circle
+           cx="49.2125091553"
+           cy="155.574996948"
+           r="15.7438011169"
+           id="circle20"
+           style="display:inline;opacity:1;fill:url(#linearGradient9566);stroke:#323232;stroke-width:0.79375;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new"
+           inkscape:label="bg" />
+        <g
+           id="g25"
+           inkscape:label="rings"
+           style="opacity:0.5">
+          <circle
+             cx="49.2125015259"
+             cy="155.574996948"
+             r="13.1200246811"
+             id="circle22"
+             style="display:inline;opacity:1;fill:none;fill-opacity:1;stroke:#323232;stroke-width:0.529167;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new"
+             inkscape:label="ring" />
+          <circle
+             cx="49.2125015259"
+             cy="155.574996948"
+             r="10.4960193634"
+             id="circle23"
+             style="display:inline;opacity:1;fill:none;fill-opacity:1;stroke:#323232;stroke-width:0.529167;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new"
+             inkscape:label="ring" />
+          <circle
+             cx="49.2125015259"
+             cy="155.574996948"
+             r="7.85581302643"
+             id="circle24"
+             style="display:inline;opacity:1;fill:none;fill-opacity:1;stroke:#323232;stroke-width:0.529167;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new"
+             inkscape:label="ring" />
+        </g>
+        <circle
+           cx="49.2125015259"
+           cy="155.574996948"
+           r="5.21915721893"
+           id="circle25"
+           style="display:inline;opacity:1;fill:#e5022c;fill-opacity:1;stroke:#323232;stroke-width:0.529167;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new"
+           inkscape:label="center" />
+      </g>
+      <g
+         id="g9555"
+         inkscape:label="note">
+        <circle
+           style="display:inline;opacity:1;fill:none;fill-opacity:1;stroke:#f28196;stroke-width:2.64586;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1"
+           id="circle3"
+           cx="-144.679885864"
+           cy="-75.4527282715"
+           transform="rotate(-135.09629)"
+           inkscape:label="circle"
+           r="3.89016723633" />
+        <path
+           style="baseline-shift:baseline;display:inline;overflow:visible;opacity:1;vector-effect:none;fill:#f28196;stroke-linecap:round;enable-background:accumulate;stop-color:#000000;stop-opacity:1"
+           d="m 55.957031,140.05078 -6.898437,0.42383 2.447265,14.54492 c 0.120819,0.72056 0.80288,1.20674 1.523438,1.08594 0.720555,-0.12082 1.206741,-0.80288 1.085937,-1.52344 l -1.958984,-11.64648 3.949139,-1.27542 c 1.259375,-0.49984 1.512474,-1.12332 1.841374,-1.8525 -0.888695,0.14726 -1.260555,0.19788 -1.989732,0.24315 z"
+           id="path9556"
+           sodipodi:nodetypes="ccccccccc"
+           transform="rotate(-135.09629,49.212509,155.575)"
+           inkscape:label="body" />
+      </g>
+    </g>
+    <circle
+       cx="49.2125091553"
+       cy="155.574996948"
+       r="15.7438011169"
+       id="circle9556"
+       style="display:none;opacity:1;fill:url(#meshgradient32);stroke:none;stroke-width:0.261937;stroke-linecap:butt;stroke-linejoin:miter;stroke-miterlimit:4;stroke-dasharray:none;stroke-dashoffset:0;stroke-opacity:1;marker:none;marker-start:none;marker-mid:none;marker-end:none;paint-order:normal;enable-background:new"
+       inkscape:label="meshbg"
+       transform="rotate(135.09629,61.7183336178,79.5848188655)" />
+    <path
+       id="circle9552"
+       style="display:none;opacity:1;fill:none;stroke:#f28196;stroke-width:1.52294;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1"
+       d="m 46.042437,152.41556 c 1.74492,-1.75077 4.578737,-1.75552 6.329511,-0.0106 1.750781,1.74491 1.755545,4.57872 0.01064,6.32951 -1.744921,1.75078 -4.578744,1.75552 -6.329519,0.0106 -1.750788,-1.74491 -1.755551,-4.57873 -0.01064,-6.32952 z"
+       inkscape:label="notecircle"
+       sodipodi:nodetypes="cccccc"
+       transform="rotate(135.09629,61.7183336178,79.5848188655)" />
+    <path
+       style="baseline-shift:baseline;display:none;overflow:visible;opacity:1;vector-effect:none;fill:#f28196;stroke-linecap:round;stroke-linejoin:round;enable-background:accumulate;stop-color:#000000;stop-opacity:1"
+       d="m 45.966797,152.4082 c -0.343104,-0.24234 -0.817643,-0.16106 -1.060547,0.18164 l -7.195313,10.13868 -3.547184,-2.1892 c -0.795026,-0.28844 -1.194217,-0.40997 -1.823241,-0.3279 0.482449,0.29091 0.757469,0.55119 1.163811,0.87023 l 3.833569,3.35003 c 0.339403,0.29928 0.863353,0.23833 1.125,-0.13086 l 7.685546,-10.83008 c 0.243669,-0.34346 0.16229,-0.81949 -0.18164,-1.0625 z"
+       id="path9554"
+       sodipodi:nodetypes="ccccccccccc"
+       transform="rotate(135.09629,61.7183336178,79.5848188655)" />
+    <path
+       style="display:none;opacity:1;fill:none;fill-opacity:1;stroke:#f28196;stroke-width:2.64583;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:none;stroke-opacity:1"
+       d="m 52.809853,154.80063 -2.202217,-13.09521 5.431244,-0.33494"
+       id="path9553"
+       sodipodi:nodetypes="ccc"
+       transform="translate(-32.2791669999,-138.64166)" />
+    <path
+       style="baseline-shift:baseline;display:none;overflow:visible;opacity:1;vector-effect:none;fill:#f28196;stroke-linecap:round;enable-background:accumulate;stop-color:#000000;stop-opacity:1"
+       d="m 55.957031,140.05078 -6.898437,0.42383 2.447265,14.54492 c 0.120819,0.72056 0.80288,1.20674 1.523438,1.08594 0.720555,-0.12082 1.206741,-0.80288 1.085937,-1.52344 l -1.958984,-11.64648 3.949139,-1.27542 c 1.259375,-0.49984 1.512474,-1.12332 1.841374,-1.8525 -0.888695,0.14726 -1.260555,0.19788 -1.989732,0.24315 z"
+       id="path9555"
+       sodipodi:nodetypes="ccccccccc"
+       transform="translate(-32.2791669999,-138.64166)" />
+    <path
+       id="circle9563"
+       style="display:none;opacity:1;stroke:#646464;stroke-opacity:1;fill:none;stroke-width:0.529167;marker:none;marker-start:none;marker-mid:none;marker-end:none;enable-background:new"
+       inkscape:label="ring"
+       d="m 57.068315,155.575 a 7.855813,7.855813 0 0 1 -7.855813,7.85581 7.855813,7.855813 0 0 1 -7.855814,-7.85581 7.855813,7.855813 0 0 1 7.855814,-7.85582 7.855813,7.855813 0 0 1 7.855813,7.85582 z"
+       transform="rotate(135.09629,61.7183336177,79.5848188655)" />
+  </g>
+  <script
+     id="mesh_polyfill"
+     type="text/javascript">
+!function(){const t=&quot;http://www.w3.org/2000/svg&quot;,e=&quot;http://www.w3.org/1999/xlink&quot;,s=&quot;http://www.w3.org/1999/xhtml&quot;,r=2;if(document.createElementNS(t,&quot;meshgradient&quot;).x)return;const n=(t,e,s,r)=&gt;{let n=new x(.5*(e.x+s.x),.5*(e.y+s.y)),o=new x(.5*(t.x+e.x),.5*(t.y+e.y)),i=new x(.5*(s.x+r.x),.5*(s.y+r.y)),a=new x(.5*(n.x+o.x),.5*(n.y+o.y)),h=new x(.5*(n.x+i.x),.5*(n.y+i.y)),l=new x(.5*(a.x+h.x),.5*(a.y+h.y));return[[t,o,a,l],[l,h,i,r]]},o=t=&gt;{let e=t[0].distSquared(t[1]),s=t[2].distSquared(t[3]),r=.25*t[0].distSquared(t[2]),n=.25*t[1].distSquared(t[3]),o=e&gt;s?e:s,i=r&gt;n?r:n;return 18*(o&gt;i?o:i)},i=(t,e)=&gt;Math.sqrt(t.distSquared(e)),a=(t,e)=&gt;t.scale(2/3).add(e.scale(1/3)),h=t=&gt;{let e,s,r,n,o,i,a,h=new g;return t.match(/(\w+\(\s*[^)]+\))+/g).forEach(t=&gt;{let l=t.match(/[\w.-]+/g),d=l.shift();switch(d){case&quot;translate&quot;:2===l.length?e=new g(1,0,0,1,l[0],l[1]):(console.error(&quot;mesh.js: translate does not have 2 arguments!&quot;),e=new g(1,0,0,1,0,0)),h=h.append(e);break;case&quot;scale&quot;:1===l.length?s=new g(l[0],0,0,l[0],0,0):2===l.length?s=new g(l[0],0,0,l[1],0,0):(console.error(&quot;mesh.js: scale does not have 1 or 2 arguments!&quot;),s=new g(1,0,0,1,0,0)),h=h.append(s);break;case&quot;rotate&quot;:if(3===l.length&amp;&amp;(e=new g(1,0,0,1,l[1],l[2]),h=h.append(e)),l[0]){r=l[0]*Math.PI/180;let t=Math.cos(r),e=Math.sin(r);Math.abs(t)&lt;1e-16&amp;&amp;(t=0),Math.abs(e)&lt;1e-16&amp;&amp;(e=0),a=new g(t,e,-e,t,0,0),h=h.append(a)}else console.error(&quot;math.js: No argument to rotate transform!&quot;);3===l.length&amp;&amp;(e=new g(1,0,0,1,-l[1],-l[2]),h=h.append(e));break;case&quot;skewX&quot;:l[0]?(r=l[0]*Math.PI/180,n=Math.tan(r),o=new g(1,0,n,1,0,0),h=h.append(o)):console.error(&quot;math.js: No argument to skewX transform!&quot;);break;case&quot;skewY&quot;:l[0]?(r=l[0]*Math.PI/180,n=Math.tan(r),i=new g(1,n,0,1,0,0),h=h.append(i)):console.error(&quot;math.js: No argument to skewY transform!&quot;);break;case&quot;matrix&quot;:6===l.length?h=h.append(new g(...l)):console.error(&quot;math.js: Incorrect number of arguments for matrix!&quot;);break;default:console.error(&quot;mesh.js: Unhandled transform type: &quot;+d)}}),h},l=t=&gt;{let e=[],s=t.split(/[ ,]+/);for(let t=0,r=s.length-1;t&lt;r;t+=2)e.push(new x(parseFloat(s[t]),parseFloat(s[t+1])));return e},d=(t,e)=&gt;{for(let s in e)t.setAttribute(s,e[s])},c=(t,e,s,r,n)=&gt;{let o,i,a=[0,0,0,0];for(let h=0;h&lt;3;++h)e[h]&lt;t[h]&amp;&amp;e[h]&lt;s[h]||t[h]&lt;e[h]&amp;&amp;s[h]&lt;e[h]?a[h]=0:(a[h]=.5*((e[h]-t[h])/r+(s[h]-e[h])/n),o=Math.abs(3*(e[h]-t[h])/r),i=Math.abs(3*(s[h]-e[h])/n),a[h]&gt;o?a[h]=o:a[h]&gt;i&amp;&amp;(a[h]=i));return a},u=[[1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,1,0,0,0,0,0,0,0,0,0,0,0],[-3,3,0,0,-2,-1,0,0,0,0,0,0,0,0,0,0],[2,-2,0,0,1,1,0,0,0,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,1,0,0,0,0,0,0,0],[0,0,0,0,0,0,0,0,0,0,0,0,1,0,0,0],[0,0,0,0,0,0,0,0,-3,3,0,0,-2,-1,0,0],[0,0,0,0,0,0,0,0,2,-2,0,0,1,1,0,0],[-3,0,3,0,0,0,0,0,-2,0,-1,0,0,0,0,0],[0,0,0,0,-3,0,3,0,0,0,0,0,-2,0,-1,0],[9,-9,-9,9,6,3,-6,-3,6,-6,3,-3,4,2,2,1],[-6,6,6,-6,-3,-3,3,3,-4,4,-2,2,-2,-2,-1,-1],[2,0,-2,0,0,0,0,0,1,0,1,0,0,0,0,0],[0,0,0,0,2,0,-2,0,0,0,0,0,1,0,1,0],[-6,6,6,-6,-4,-2,4,2,-3,3,-3,3,-2,-1,-2,-1],[4,-4,-4,4,2,2,-2,-2,2,-2,2,-2,1,1,1,1]],f=t=&gt;{let e=[];for(let s=0;s&lt;16;++s){e[s]=0;for(let r=0;r&lt;16;++r)e[s]+=u[s][r]*t[r]}return e},p=(t,e,s)=&gt;{const r=e*e,n=s*s,o=e*e*e,i=s*s*s;return t[0]+t[1]*e+t[2]*r+t[3]*o+t[4]*s+t[5]*s*e+t[6]*s*r+t[7]*s*o+t[8]*n+t[9]*n*e+t[10]*n*r+t[11]*n*o+t[12]*i+t[13]*i*e+t[14]*i*r+t[15]*i*o},y=t=&gt;{let e=[],s=[],r=[];for(let s=0;s&lt;4;++s)e[s]=[],e[s][0]=n(t[0][s],t[1][s],t[2][s],t[3][s]),e[s][1]=[],e[s][1].push(...n(...e[s][0][0])),e[s][1].push(...n(...e[s][0][1])),e[s][2]=[],e[s][2].push(...n(...e[s][1][0])),e[s][2].push(...n(...e[s][1][1])),e[s][2].push(...n(...e[s][1][2])),e[s][2].push(...n(...e[s][1][3]));for(let t=0;t&lt;8;++t){s[t]=[];for(let r=0;r&lt;4;++r)s[t][r]=[],s[t][r][0]=n(e[0][2][t][r],e[1][2][t][r],e[2][2][t][r],e[3][2][t][r]),s[t][r][1]=[],s[t][r][1].push(...n(...s[t][r][0][0])),s[t][r][1].push(...n(...s[t][r][0][1])),s[t][r][2]=[],s[t][r][2].push(...n(...s[t][r][1][0])),s[t][r][2].push(...n(...s[t][r][1][1])),s[t][r][2].push(...n(...s[t][r][1][2])),s[t][r][2].push(...n(...s[t][r][1][3]))}for(let t=0;t&lt;8;++t){r[t]=[];for(let e=0;e&lt;8;++e)r[t][e]=[],r[t][e][0]=s[t][0][2][e],r[t][e][1]=s[t][1][2][e],r[t][e][2]=s[t][2][2][e],r[t][e][3]=s[t][3][2][e]}return r};class x{constructor(t,e){this.x=t||0,this.y=e||0}toString(){return`(x=${this.x}, y=${this.y})`}clone(){return new x(this.x,this.y)}add(t){return new x(this.x+t.x,this.y+t.y)}scale(t){return void 0===t.x?new x(this.x*t,this.y*t):new x(this.x*t.x,this.y*t.y)}distSquared(t){let e=this.x-t.x,s=this.y-t.y;return e*e+s*s}transform(t){let e=this.x*t.a+this.y*t.c+t.e,s=this.x*t.b+this.y*t.d+t.f;return new x(e,s)}}class g{constructor(t,e,s,r,n,o){void 0===t?(this.a=1,this.b=0,this.c=0,this.d=1,this.e=0,this.f=0):(this.a=t,this.b=e,this.c=s,this.d=r,this.e=n,this.f=o)}toString(){return`affine: ${this.a} ${this.c} ${this.e} \n       ${this.b} ${this.d} ${this.f}`}append(t){t instanceof g||console.error(&quot;mesh.js: argument to Affine.append is not affine!&quot;);let e=this.a*t.a+this.c*t.b,s=this.b*t.a+this.d*t.b,r=this.a*t.c+this.c*t.d,n=this.b*t.c+this.d*t.d,o=this.a*t.e+this.c*t.f+this.e,i=this.b*t.e+this.d*t.f+this.f;return new g(e,s,r,n,o,i)}}class w{constructor(t,e){this.nodes=t,this.colors=e}paintCurve(t,e){if(o(this.nodes)&gt;r){const s=n(...this.nodes);let r=[[],[]],o=[[],[]];for(let t=0;t&lt;4;++t)r[0][t]=this.colors[0][t],r[1][t]=(this.colors[0][t]+this.colors[1][t])/2,o[0][t]=r[1][t],o[1][t]=this.colors[1][t];let i=new w(s[0],r),a=new w(s[1],o);i.paintCurve(t,e),a.paintCurve(t,e)}else{let s=Math.round(this.nodes[0].x);if(s&gt;=0&amp;&amp;s&lt;e){let r=4*(~~this.nodes[0].y*e+s);t[r]=Math.round(this.colors[0][0]),t[r+1]=Math.round(this.colors[0][1]),t[r+2]=Math.round(this.colors[0][2]),t[r+3]=Math.round(this.colors[0][3])}}}}class m{constructor(t,e){this.nodes=t,this.colors=e}split(){let t=[[],[],[],[]],e=[[],[],[],[]],s=[[[],[]],[[],[]]],r=[[[],[]],[[],[]]];for(let s=0;s&lt;4;++s){const r=n(this.nodes[0][s],this.nodes[1][s],this.nodes[2][s],this.nodes[3][s]);t[0][s]=r[0][0],t[1][s]=r[0][1],t[2][s]=r[0][2],t[3][s]=r[0][3],e[0][s]=r[1][0],e[1][s]=r[1][1],e[2][s]=r[1][2],e[3][s]=r[1][3]}for(let t=0;t&lt;4;++t)s[0][0][t]=this.colors[0][0][t],s[0][1][t]=this.colors[0][1][t],s[1][0][t]=(this.colors[0][0][t]+this.colors[1][0][t])/2,s[1][1][t]=(this.colors[0][1][t]+this.colors[1][1][t])/2,r[0][0][t]=s[1][0][t],r[0][1][t]=s[1][1][t],r[1][0][t]=this.colors[1][0][t],r[1][1][t]=this.colors[1][1][t];return[new m(t,s),new m(e,r)]}paint(t,e){let s,n=!1;for(let t=0;t&lt;4;++t)if((s=o([this.nodes[0][t],this.nodes[1][t],this.nodes[2][t],this.nodes[3][t]]))&gt;r){n=!0;break}if(n){let s=this.split();s[0].paint(t,e),s[1].paint(t,e)}else{new w([...this.nodes[0]],[...this.colors[0]]).paintCurve(t,e)}}}class b{constructor(t){this.readMesh(t),this.type=t.getAttribute(&quot;type&quot;)||&quot;bilinear&quot;}readMesh(t){let e=[[]],s=[[]],r=Number(t.getAttribute(&quot;x&quot;)),n=Number(t.getAttribute(&quot;y&quot;));e[0][0]=new x(r,n);let o=t.children;for(let t=0,r=o.length;t&lt;r;++t){e[3*t+1]=[],e[3*t+2]=[],e[3*t+3]=[],s[t+1]=[];let r=o[t].children;for(let n=0,o=r.length;n&lt;o;++n){let o=r[n].children;for(let r=0,i=o.length;r&lt;i;++r){let i=r;0!==t&amp;&amp;++i;let h,d=o[r].getAttribute(&quot;path&quot;),c=&quot;l&quot;;null!=d&amp;&amp;(c=(h=d.match(/\s*([lLcC])\s*(.*)/))[1]);let u=l(h[2]);switch(c){case&quot;l&quot;:0===i?(e[3*t][3*n+3]=u[0].add(e[3*t][3*n]),e[3*t][3*n+1]=a(e[3*t][3*n],e[3*t][3*n+3]),e[3*t][3*n+2]=a(e[3*t][3*n+3],e[3*t][3*n])):1===i?(e[3*t+3][3*n+3]=u[0].add(e[3*t][3*n+3]),e[3*t+1][3*n+3]=a(e[3*t][3*n+3],e[3*t+3][3*n+3]),e[3*t+2][3*n+3]=a(e[3*t+3][3*n+3],e[3*t][3*n+3])):2===i?(0===n&amp;&amp;(e[3*t+3][3*n+0]=u[0].add(e[3*t+3][3*n+3])),e[3*t+3][3*n+1]=a(e[3*t+3][3*n],e[3*t+3][3*n+3]),e[3*t+3][3*n+2]=a(e[3*t+3][3*n+3],e[3*t+3][3*n])):(e[3*t+1][3*n]=a(e[3*t][3*n],e[3*t+3][3*n]),e[3*t+2][3*n]=a(e[3*t+3][3*n],e[3*t][3*n]));break;case&quot;L&quot;:0===i?(e[3*t][3*n+3]=u[0],e[3*t][3*n+1]=a(e[3*t][3*n],e[3*t][3*n+3]),e[3*t][3*n+2]=a(e[3*t][3*n+3],e[3*t][3*n])):1===i?(e[3*t+3][3*n+3]=u[0],e[3*t+1][3*n+3]=a(e[3*t][3*n+3],e[3*t+3][3*n+3]),e[3*t+2][3*n+3]=a(e[3*t+3][3*n+3],e[3*t][3*n+3])):2===i?(0===n&amp;&amp;(e[3*t+3][3*n+0]=u[0]),e[3*t+3][3*n+1]=a(e[3*t+3][3*n],e[3*t+3][3*n+3]),e[3*t+3][3*n+2]=a(e[3*t+3][3*n+3],e[3*t+3][3*n])):(e[3*t+1][3*n]=a(e[3*t][3*n],e[3*t+3][3*n]),e[3*t+2][3*n]=a(e[3*t+3][3*n],e[3*t][3*n]));break;case&quot;c&quot;:0===i?(e[3*t][3*n+1]=u[0].add(e[3*t][3*n]),e[3*t][3*n+2]=u[1].add(e[3*t][3*n]),e[3*t][3*n+3]=u[2].add(e[3*t][3*n])):1===i?(e[3*t+1][3*n+3]=u[0].add(e[3*t][3*n+3]),e[3*t+2][3*n+3]=u[1].add(e[3*t][3*n+3]),e[3*t+3][3*n+3]=u[2].add(e[3*t][3*n+3])):2===i?(e[3*t+3][3*n+2]=u[0].add(e[3*t+3][3*n+3]),e[3*t+3][3*n+1]=u[1].add(e[3*t+3][3*n+3]),0===n&amp;&amp;(e[3*t+3][3*n+0]=u[2].add(e[3*t+3][3*n+3]))):(e[3*t+2][3*n]=u[0].add(e[3*t+3][3*n]),e[3*t+1][3*n]=u[1].add(e[3*t+3][3*n]));break;case&quot;C&quot;:0===i?(e[3*t][3*n+1]=u[0],e[3*t][3*n+2]=u[1],e[3*t][3*n+3]=u[2]):1===i?(e[3*t+1][3*n+3]=u[0],e[3*t+2][3*n+3]=u[1],e[3*t+3][3*n+3]=u[2]):2===i?(e[3*t+3][3*n+2]=u[0],e[3*t+3][3*n+1]=u[1],0===n&amp;&amp;(e[3*t+3][3*n+0]=u[2])):(e[3*t+2][3*n]=u[0],e[3*t+1][3*n]=u[1]);break;default:console.error(&quot;mesh.js: &quot;+c+&quot; invalid path type.&quot;)}if(0===t&amp;&amp;0===n||r&gt;0){let e=window.getComputedStyle(o[r]).stopColor.match(/^rgb\s*\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/i),a=window.getComputedStyle(o[r]).stopOpacity,h=255;a&amp;&amp;(h=Math.floor(255*a)),e&amp;&amp;(0===i?(s[t][n]=[],s[t][n][0]=Math.floor(e[1]),s[t][n][1]=Math.floor(e[2]),s[t][n][2]=Math.floor(e[3]),s[t][n][3]=h):1===i?(s[t][n+1]=[],s[t][n+1][0]=Math.floor(e[1]),s[t][n+1][1]=Math.floor(e[2]),s[t][n+1][2]=Math.floor(e[3]),s[t][n+1][3]=h):2===i?(s[t+1][n+1]=[],s[t+1][n+1][0]=Math.floor(e[1]),s[t+1][n+1][1]=Math.floor(e[2]),s[t+1][n+1][2]=Math.floor(e[3]),s[t+1][n+1][3]=h):3===i&amp;&amp;(s[t+1][n]=[],s[t+1][n][0]=Math.floor(e[1]),s[t+1][n][1]=Math.floor(e[2]),s[t+1][n][2]=Math.floor(e[3]),s[t+1][n][3]=h))}}e[3*t+1][3*n+1]=new x,e[3*t+1][3*n+2]=new x,e[3*t+2][3*n+1]=new x,e[3*t+2][3*n+2]=new x,e[3*t+1][3*n+1].x=(-4*e[3*t][3*n].x+6*(e[3*t][3*n+1].x+e[3*t+1][3*n].x)+-2*(e[3*t][3*n+3].x+e[3*t+3][3*n].x)+3*(e[3*t+3][3*n+1].x+e[3*t+1][3*n+3].x)+-1*e[3*t+3][3*n+3].x)/9,e[3*t+1][3*n+2].x=(-4*e[3*t][3*n+3].x+6*(e[3*t][3*n+2].x+e[3*t+1][3*n+3].x)+-2*(e[3*t][3*n].x+e[3*t+3][3*n+3].x)+3*(e[3*t+3][3*n+2].x+e[3*t+1][3*n].x)+-1*e[3*t+3][3*n].x)/9,e[3*t+2][3*n+1].x=(-4*e[3*t+3][3*n].x+6*(e[3*t+3][3*n+1].x+e[3*t+2][3*n].x)+-2*(e[3*t+3][3*n+3].x+e[3*t][3*n].x)+3*(e[3*t][3*n+1].x+e[3*t+2][3*n+3].x)+-1*e[3*t][3*n+3].x)/9,e[3*t+2][3*n+2].x=(-4*e[3*t+3][3*n+3].x+6*(e[3*t+3][3*n+2].x+e[3*t+2][3*n+3].x)+-2*(e[3*t+3][3*n].x+e[3*t][3*n+3].x)+3*(e[3*t][3*n+2].x+e[3*t+2][3*n].x)+-1*e[3*t][3*n].x)/9,e[3*t+1][3*n+1].y=(-4*e[3*t][3*n].y+6*(e[3*t][3*n+1].y+e[3*t+1][3*n].y)+-2*(e[3*t][3*n+3].y+e[3*t+3][3*n].y)+3*(e[3*t+3][3*n+1].y+e[3*t+1][3*n+3].y)+-1*e[3*t+3][3*n+3].y)/9,e[3*t+1][3*n+2].y=(-4*e[3*t][3*n+3].y+6*(e[3*t][3*n+2].y+e[3*t+1][3*n+3].y)+-2*(e[3*t][3*n].y+e[3*t+3][3*n+3].y)+3*(e[3*t+3][3*n+2].y+e[3*t+1][3*n].y)+-1*e[3*t+3][3*n].y)/9,e[3*t+2][3*n+1].y=(-4*e[3*t+3][3*n].y+6*(e[3*t+3][3*n+1].y+e[3*t+2][3*n].y)+-2*(e[3*t+3][3*n+3].y+e[3*t][3*n].y)+3*(e[3*t][3*n+1].y+e[3*t+2][3*n+3].y)+-1*e[3*t][3*n+3].y)/9,e[3*t+2][3*n+2].y=(-4*e[3*t+3][3*n+3].y+6*(e[3*t+3][3*n+2].y+e[3*t+2][3*n+3].y)+-2*(e[3*t+3][3*n].y+e[3*t][3*n+3].y)+3*(e[3*t][3*n+2].y+e[3*t+2][3*n].y)+-1*e[3*t][3*n].y)/9}}this.nodes=e,this.colors=s}paintMesh(t,e){let s=(this.nodes.length-1)/3,r=(this.nodes[0].length-1)/3;if(&quot;bilinear&quot;===this.type||s&lt;2||r&lt;2){let n;for(let o=0;o&lt;s;++o)for(let s=0;s&lt;r;++s){let r=[];for(let t=3*o,e=3*o+4;t&lt;e;++t)r.push(this.nodes[t].slice(3*s,3*s+4));let i=[];i.push(this.colors[o].slice(s,s+2)),i.push(this.colors[o+1].slice(s,s+2)),(n=new m(r,i)).paint(t,e)}}else{let n,o,a,h,l,d,u;const x=s,g=r;s++,r++;let w=new Array(s);for(let t=0;t&lt;s;++t){w[t]=new Array(r);for(let e=0;e&lt;r;++e)w[t][e]=[],w[t][e][0]=this.nodes[3*t][3*e],w[t][e][1]=this.colors[t][e]}for(let t=0;t&lt;s;++t)for(let e=0;e&lt;r;++e)0!==t&amp;&amp;t!==x&amp;&amp;(n=i(w[t-1][e][0],w[t][e][0]),o=i(w[t+1][e][0],w[t][e][0]),w[t][e][2]=c(w[t-1][e][1],w[t][e][1],w[t+1][e][1],n,o)),0!==e&amp;&amp;e!==g&amp;&amp;(n=i(w[t][e-1][0],w[t][e][0]),o=i(w[t][e+1][0],w[t][e][0]),w[t][e][3]=c(w[t][e-1][1],w[t][e][1],w[t][e+1][1],n,o));for(let t=0;t&lt;r;++t){w[0][t][2]=[],w[x][t][2]=[];for(let e=0;e&lt;4;++e)n=i(w[1][t][0],w[0][t][0]),o=i(w[x][t][0],w[x-1][t][0]),w[0][t][2][e]=n&gt;0?2*(w[1][t][1][e]-w[0][t][1][e])/n-w[1][t][2][e]:0,w[x][t][2][e]=o&gt;0?2*(w[x][t][1][e]-w[x-1][t][1][e])/o-w[x-1][t][2][e]:0}for(let t=0;t&lt;s;++t){w[t][0][3]=[],w[t][g][3]=[];for(let e=0;e&lt;4;++e)n=i(w[t][1][0],w[t][0][0]),o=i(w[t][g][0],w[t][g-1][0]),w[t][0][3][e]=n&gt;0?2*(w[t][1][1][e]-w[t][0][1][e])/n-w[t][1][3][e]:0,w[t][g][3][e]=o&gt;0?2*(w[t][g][1][e]-w[t][g-1][1][e])/o-w[t][g-1][3][e]:0}for(let s=0;s&lt;x;++s)for(let r=0;r&lt;g;++r){let n=i(w[s][r][0],w[s+1][r][0]),o=i(w[s][r+1][0],w[s+1][r+1][0]),c=i(w[s][r][0],w[s][r+1][0]),x=i(w[s+1][r][0],w[s+1][r+1][0]),g=[[],[],[],[]];for(let t=0;t&lt;4;++t){(d=[])[0]=w[s][r][1][t],d[1]=w[s+1][r][1][t],d[2]=w[s][r+1][1][t],d[3]=w[s+1][r+1][1][t],d[4]=w[s][r][2][t]*n,d[5]=w[s+1][r][2][t]*n,d[6]=w[s][r+1][2][t]*o,d[7]=w[s+1][r+1][2][t]*o,d[8]=w[s][r][3][t]*c,d[9]=w[s+1][r][3][t]*x,d[10]=w[s][r+1][3][t]*c,d[11]=w[s+1][r+1][3][t]*x,d[12]=0,d[13]=0,d[14]=0,d[15]=0,u=f(d);for(let e=0;e&lt;9;++e){g[t][e]=[];for(let s=0;s&lt;9;++s)g[t][e][s]=p(u,e/8,s/8),g[t][e][s]&gt;255?g[t][e][s]=255:g[t][e][s]&lt;0&amp;&amp;(g[t][e][s]=0)}}h=[];for(let t=3*s,e=3*s+4;t&lt;e;++t)h.push(this.nodes[t].slice(3*r,3*r+4));l=y(h);for(let s=0;s&lt;8;++s)for(let r=0;r&lt;8;++r)(a=new m(l[s][r],[[[g[0][s][r],g[1][s][r],g[2][s][r],g[3][s][r]],[g[0][s][r+1],g[1][s][r+1],g[2][s][r+1],g[3][s][r+1]]],[[g[0][s+1][r],g[1][s+1][r],g[2][s+1][r],g[3][s+1][r]],[g[0][s+1][r+1],g[1][s+1][r+1],g[2][s+1][r+1],g[3][s+1][r+1]]]])).paint(t,e)}}}transform(t){if(t instanceof x)for(let e=0,s=this.nodes.length;e&lt;s;++e)for(let s=0,r=this.nodes[0].length;s&lt;r;++s)this.nodes[e][s]=this.nodes[e][s].add(t);else if(t instanceof g)for(let e=0,s=this.nodes.length;e&lt;s;++e)for(let s=0,r=this.nodes[0].length;s&lt;r;++s)this.nodes[e][s]=this.nodes[e][s].transform(t)}scale(t){for(let e=0,s=this.nodes.length;e&lt;s;++e)for(let s=0,r=this.nodes[0].length;s&lt;r;++s)this.nodes[e][s]=this.nodes[e][s].scale(t)}}document.querySelectorAll(&quot;rect,circle,ellipse,path,text&quot;).forEach((r,n)=&gt;{let o=r.getAttribute(&quot;id&quot;);o||(o=&quot;patchjs_shape&quot;+n,r.setAttribute(&quot;id&quot;,o));const i=r.style.fill.match(/^url\(\s*&quot;?\s*#([^\s&quot;]+)&quot;?\s*\)/),a=r.style.stroke.match(/^url\(\s*&quot;?\s*#([^\s&quot;]+)&quot;?\s*\)/);if(i&amp;&amp;i[1]){const a=document.getElementById(i[1]);if(a&amp;&amp;&quot;meshgradient&quot;===a.nodeName){const i=r.getBBox();let l=document.createElementNS(s,&quot;canvas&quot;);d(l,{width:i.width,height:i.height});const c=l.getContext(&quot;2d&quot;);let u=c.createImageData(i.width,i.height);const f=new b(a);&quot;objectBoundingBox&quot;===a.getAttribute(&quot;gradientUnits&quot;)&amp;&amp;f.scale(new x(i.width,i.height));const p=a.getAttribute(&quot;gradientTransform&quot;);null!=p&amp;&amp;f.transform(h(p)),&quot;userSpaceOnUse&quot;===a.getAttribute(&quot;gradientUnits&quot;)&amp;&amp;f.transform(new x(-i.x,-i.y)),f.paintMesh(u.data,l.width),c.putImageData(u,0,0);const y=document.createElementNS(t,&quot;image&quot;);d(y,{width:i.width,height:i.height,x:i.x,y:i.y});let g=l.toDataURL();y.setAttributeNS(e,&quot;xlink:href&quot;,g),r.parentNode.insertBefore(y,r),r.style.fill=&quot;none&quot;;const w=document.createElementNS(t,&quot;use&quot;);w.setAttributeNS(e,&quot;xlink:href&quot;,&quot;#&quot;+o);const m=&quot;patchjs_clip&quot;+n,M=document.createElementNS(t,&quot;clipPath&quot;);M.setAttribute(&quot;id&quot;,m),M.appendChild(w),r.parentElement.insertBefore(M,r),y.setAttribute(&quot;clip-path&quot;,&quot;url(#&quot;+m+&quot;)&quot;),u=null,l=null,g=null}}if(a&amp;&amp;a[1]){const o=document.getElementById(a[1]);if(o&amp;&amp;&quot;meshgradient&quot;===o.nodeName){const i=parseFloat(r.style.strokeWidth.slice(0,-2))*(parseFloat(r.style.strokeMiterlimit)||parseFloat(r.getAttribute(&quot;stroke-miterlimit&quot;))||1),a=r.getBBox(),l=Math.trunc(a.width+i),c=Math.trunc(a.height+i),u=Math.trunc(a.x-i/2),f=Math.trunc(a.y-i/2);let p=document.createElementNS(s,&quot;canvas&quot;);d(p,{width:l,height:c});const y=p.getContext(&quot;2d&quot;);let g=y.createImageData(l,c);const w=new b(o);&quot;objectBoundingBox&quot;===o.getAttribute(&quot;gradientUnits&quot;)&amp;&amp;w.scale(new x(l,c));const m=o.getAttribute(&quot;gradientTransform&quot;);null!=m&amp;&amp;w.transform(h(m)),&quot;userSpaceOnUse&quot;===o.getAttribute(&quot;gradientUnits&quot;)&amp;&amp;w.transform(new x(-u,-f)),w.paintMesh(g.data,p.width),y.putImageData(g,0,0);const M=document.createElementNS(t,&quot;image&quot;);d(M,{width:l,height:c,x:0,y:0});let S=p.toDataURL();M.setAttributeNS(e,&quot;xlink:href&quot;,S);const k=&quot;pattern_clip&quot;+n,A=document.createElementNS(t,&quot;pattern&quot;);d(A,{id:k,patternUnits:&quot;userSpaceOnUse&quot;,width:l,height:c,x:u,y:f}),A.appendChild(M),o.parentNode.appendChild(A),r.style.stroke=&quot;url(#&quot;+k+&quot;)&quot;,g=null,p=null,S=null}}})}();
+</script>
 </svg>
