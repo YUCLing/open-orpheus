@@ -1,3 +1,3 @@
-import test from "ava";
+import { test } from "vitest";
 
 test("dummy", () => {});

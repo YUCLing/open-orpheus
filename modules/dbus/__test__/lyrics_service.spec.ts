@@ -1,12 +1,12 @@
-import test from "ava";
+import { afterAll, expect, test } from "vitest";
 
 import { DbusClient, LyricsService } from "../index.js";
 
 /**
  * The service can only be exercised against a session bus, so these tests skip
- * on machines that have none (they are not part of the main vitest run).
+ * on machines that have none.
  */
-const serial = process.env.DBUS_SESSION_BUS_ADDRESS ? test.serial : test.serial.skip;
+const serial = process.env.DBUS_SESSION_BUS_ADDRESS ? test : test.skip;
 
 const OBJECT_PATH = "/io/github/yucling/OpenOrpheus/Lyrics";
 const LYRICS_INTERFACE = "io.github.yucling.OpenOrpheus.Lyrics";
@@ -36,7 +36,7 @@ function newClient(): DbusClient {
   return client;
 }
 
-test.after.always(async () => {
+afterAll(async () => {
   await Promise.all(services.map((service) => service.dispose().catch(() => {})));
   await Promise.all(clients.map((client) => client.disconnect()));
 });
@@ -88,7 +88,7 @@ const document = {
   ],
 };
 
-serial("does not own the bus name until start()", async (t) => {
+serial("does not own the bus name until start()", async () => {
   const name = `io.github.yucling.OpenOrpheus.test.p${process.pid}.t${counter++}`;
   const service = new LyricsService(name);
   services.push(service);
@@ -100,7 +100,7 @@ serial("does not own the bus name until start()", async (t) => {
     signature: "s",
     body: [name],
   });
-  t.is(before.body[0], false);
+  expect(before.body[0]).toBe(false);
 
   await service.start();
 
@@ -110,10 +110,10 @@ serial("does not own the bus name until start()", async (t) => {
     signature: "s",
     body: [name],
   });
-  t.is(after.body[0], true);
+  expect(after.body[0]).toBe(true);
 });
 
-serial("publishes lyrics, track properties, and line lookups", async (t) => {
+serial("publishes lyrics, track properties, and line lookups", async () => {
   const { service, destination } = await newService();
   const client = newClient();
 
@@ -132,23 +132,23 @@ serial("publishes lyrics, track properties, and line lookups", async (t) => {
     interfaceName: LYRICS_INTERFACE,
     method: "GetLyrics",
   });
-  t.is(reply.signature, "s");
+  expect(reply.signature).toBe("s");
   const lyrics = JSON.parse(reply.body[0] as string) as {
     regular: Array<{ words: Array<{ text: string }> }>;
     translate: unknown[];
   };
-  t.is(lyrics.regular[0]?.words[0]?.text, "hello");
-  t.is(lyrics.regular[1]?.words[0]?.text, "world");
-  t.true(Array.isArray(lyrics.translate));
+  expect(lyrics.regular[0]?.words[0]?.text).toBe("hello");
+  expect(lyrics.regular[1]?.words[0]?.text).toBe("world");
+  expect(Array.isArray(lyrics.translate)).toBe(true);
 
-  t.is((await getProperty(client, destination, "Available")).value, true);
-  t.is((await getProperty(client, destination, "TrackId")).value, "42");
-  t.is((await getProperty(client, destination, "Title")).value, "title");
-  t.is((await getProperty(client, destination, "Artist")).value, "artist");
-  t.is((await getProperty(client, destination, "Album")).value, "album");
-  t.is((await getProperty(client, destination, "Duration")).value, 240_000);
-  t.is((await getProperty(client, destination, "HasTranslation")).value, true);
-  t.is((await getProperty(client, destination, "HasPerWord")).value, false);
+  expect((await getProperty(client, destination, "Available")).value).toBe(true);
+  expect((await getProperty(client, destination, "TrackId")).value).toBe("42");
+  expect((await getProperty(client, destination, "Title")).value).toBe("title");
+  expect((await getProperty(client, destination, "Artist")).value).toBe("artist");
+  expect((await getProperty(client, destination, "Album")).value).toBe("album");
+  expect((await getProperty(client, destination, "Duration")).value).toBe(240_000);
+  expect((await getProperty(client, destination, "HasTranslation")).value).toBe(true);
+  expect((await getProperty(client, destination, "HasPerWord")).value).toBe(false);
 
   const line = await client.call({
     destination,
@@ -163,9 +163,9 @@ serial("publishes lyrics, track properties, and line lookups", async (t) => {
     text: string;
     translation: string;
   };
-  t.is(parsed.index, 0);
-  t.is(parsed.text, "hello");
-  t.is(parsed.translation, "你好");
+  expect(parsed.index).toBe(0);
+  expect(parsed.text).toBe("hello");
+  expect(parsed.translation).toBe("你好");
 
   const before = await client.call({
     destination,
@@ -175,17 +175,17 @@ serial("publishes lyrics, track properties, and line lookups", async (t) => {
     signature: "x",
     body: [-1],
   });
-  t.is(before.body[0], "null");
+  expect(before.body[0]).toBe("null");
 });
 
-serial("publishes a slogan without lyrics", async (t) => {
+serial("publishes a slogan without lyrics", async () => {
   const { service, destination } = await newService();
   const client = newClient();
 
   await service.setLyrics(null, "enjoy the music");
 
-  t.is((await getProperty(client, destination, "Slogan")).value, "enjoy the music");
-  t.is((await getProperty(client, destination, "Available")).value, false);
+  expect((await getProperty(client, destination, "Slogan")).value).toBe("enjoy the music");
+  expect((await getProperty(client, destination, "Available")).value).toBe(false);
 
   const reply = await client.call({
     destination,
@@ -193,10 +193,10 @@ serial("publishes a slogan without lyrics", async (t) => {
     interfaceName: LYRICS_INTERFACE,
     method: "GetLyrics",
   });
-  t.is(reply.body[0], "null");
+  expect(reply.body[0]).toBe("null");
 });
 
-serial("emits LyricsChanged when the lyrics change", async (t) => {
+serial("emits LyricsChanged when the lyrics change", async () => {
   const { service, destination } = await newService();
   const client = newClient();
   let changes = 0;
@@ -212,11 +212,11 @@ serial("emits LyricsChanged when the lyrics change", async (t) => {
   await waitFor(() => changes > 0);
   subscription.unsubscribe();
 
-  t.true(changes > 0);
-  t.is((await getProperty(client, destination, "Available")).value, true);
+  expect(changes).toBeGreaterThan(0);
+  expect((await getProperty(client, destination, "Available")).value).toBe(true);
 });
 
-serial("releases the well-known name on dispose", async (t) => {
+serial("releases the well-known name on dispose", async () => {
   const { service, destination } = await newService();
   const client = newClient();
 
@@ -231,17 +231,17 @@ serial("releases the well-known name on dispose", async (t) => {
     });
     return reply.body[0] === false;
   });
-  t.pass();
+  // `waitFor` rejects when the name never leaves the bus.
 });
 
-serial("rejects an invalid object path", (t) => {
-  t.throws(
+serial("rejects an invalid object path", () => {
+  expect(
     () =>
       new LyricsService(`io.github.yucling.OpenOrpheus.test.p${process.pid}.invalid`, "bad-path")
-  );
+  ).toThrow();
 });
 
-serial("exposes the standard Properties interface", async (t) => {
+serial("exposes the standard Properties interface", async () => {
   const { service, destination } = await newService();
   const client = newClient();
   await service.setLyrics(document, null);
@@ -255,7 +255,7 @@ serial("exposes the standard Properties interface", async (t) => {
     body: [LYRICS_INTERFACE],
   });
   const properties = reply.body[0] as Record<string, { value: unknown }>;
-  t.is(properties.Available?.value, true);
-  t.is(properties.HasTranslation?.value, true);
-  t.is(properties.Duration?.value, 0);
+  expect(properties.Available?.value).toBe(true);
+  expect(properties.HasTranslation?.value).toBe(true);
+  expect(properties.Duration?.value).toBe(0);
 });

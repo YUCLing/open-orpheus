@@ -192,6 +192,7 @@ CI runs more than `pnpm lint`, so it is worth running all of these locally:
 | Rust formatting | `cargo fmt --all -- --check`                                           |                                                                              |
 | Rust lint       | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | CI runs this on Linux, macOS and Windows                                     |
 | Unit tests      | `pnpm test`                                                            | see [Testing](#testing)                                                      |
+| Native tests    | `pnpm build:native-tests && pnpm test:native`                          | specs live in `modules/*/__test__`, see [Testing](#testing)                  |
 
 ### Code Style
 
@@ -297,6 +298,16 @@ pnpm coverage      # with coverage
 ```
 
 Specs live in `__test__/` and mirror the layout of `src/`. Some of them load the native modules, so [build the native modules](#build-native-modules) first.
+
+### Native Module Tests
+
+```sh
+pnpm build:native-tests   # builds the N-API modules in the dev profile
+pnpm test:native          # Vitest, runs the integration specs in modules/*/__test__
+dbus-run-session -- pnpm test:native   # when you need the D-Bus integration specs
+```
+
+The specs load the compiled `.node` addon, so build it first. `build:native-tests` produces a debug build; `pnpm build:modules` restores the release build. The D-Bus specs skip automatically when no session bus is available.
 
 ### End-to-end Tests
 

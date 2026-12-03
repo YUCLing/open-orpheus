@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 
-import test from "ava";
+import { afterAll, expect, test } from "vitest";
 
 import { DbusClient, LoopStatus, MediaSession, PlaybackStatus } from "../index.js";
 
@@ -13,9 +13,9 @@ const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
 
 /**
  * The MPRIS surface can only be exercised against a session bus, so these tests
- * skip on machines that have none (they are not part of the main vitest run).
+ * skip on machines that have none.
  */
-const serial = process.env.DBUS_SESSION_BUS_ADDRESS ? test.serial : test.serial.skip;
+const serial = process.env.DBUS_SESSION_BUS_ADDRESS ? test : test.skip;
 
 let sessionCounter = 0;
 const sessions: MediaSession[] = [];
@@ -29,10 +29,20 @@ function newSession(): { session: MediaSession; destination: string } {
 }
 
 // A registered event handler keeps the process alive through its native
-// threadsafe function; drop them all so ava can exit.
-test.after.always(() => {
+// threadsafe function; drop them all so Vitest can exit.
+afterAll(() => {
   for (const session of sessions) session.setEventHandler(null);
 });
+
+/** Resolve with the rejection reason, or fail if the promise fulfils. */
+async function rejects(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise;
+  } catch (error) {
+    return error;
+  }
+  throw new Error("expected the promise to reject");
+}
 
 /** Invoke a player method and resolve with `gdbus`'s output. */
 async function callPlayer(destination: string, method: string, ...args: string[]): Promise<string> {
@@ -99,7 +109,7 @@ function errorText(error: unknown): string {
   return stderr ?? message ?? String(error);
 }
 
-serial("waits for an async handler to settle before replying", async (t) => {
+serial("waits for an async handler to settle before replying", async () => {
   const { session, destination } = newSession();
   const order: string[] = [];
 
@@ -112,10 +122,10 @@ serial("waits for an async handler to settle before replying", async (t) => {
   await callPlayer(destination, "Play");
   order.push("reply");
 
-  t.deepEqual(order, ["handler", "reply"]);
+  expect(order).toEqual(["handler", "reply"]);
 });
 
-serial("lets a handler update properties without deadlocking", async (t) => {
+serial("lets a handler update properties without deadlocking", async () => {
   const { session, destination } = newSession();
   const order: string[] = [];
 
@@ -135,12 +145,12 @@ serial("lets a handler update properties without deadlocking", async (t) => {
   await callPlayer(destination, "Play");
   order.push("reply");
 
-  t.deepEqual(order, ["updated", "reply"]);
-  t.is(await getProperty(destination, "Volume"), "0.25");
-  t.is(await getProperty(destination, "PlaybackStatus"), "Playing");
+  expect(order).toEqual(["updated", "reply"]);
+  expect(await getProperty(destination, "Volume")).toBe("0.25");
+  expect(await getProperty(destination, "PlaybackStatus")).toBe("Playing");
 });
 
-serial("lets a handler write back the volume a D-Bus property set reports", async (t) => {
+serial("lets a handler write back the volume a D-Bus property set reports", async () => {
   const { session, destination } = newSession();
 
   session.setEventHandler(async (_err, event) => {
@@ -165,32 +175,32 @@ serial("lets a handler write back the volume a D-Bus property set reports", asyn
     "<0.5>",
   ]);
 
-  t.is(await getProperty(destination, "Volume"), "0.5");
+  expect(await getProperty(destination, "Volume")).toBe("0.5");
 });
 
-serial("propagates a rejected handler back to the caller", async (t) => {
+serial("propagates a rejected handler back to the caller", async () => {
   const { session, destination } = newSession();
   session.setEventHandler(async () => {
     throw new Error("handler failed");
   });
 
-  const error = await t.throwsAsync(callPlayer(destination, "Next"));
-  t.regex(errorText(error), /handler failed/);
+  const error = await rejects(callPlayer(destination, "Next"));
+  expect(errorText(error)).toMatch(/handler failed/);
 });
 
-serial("reports a missing handler instead of hanging", async (t) => {
+serial("reports a missing handler instead of hanging", async () => {
   const { session, destination } = newSession();
   session.setEventHandler(() => {});
   session.setEventHandler(null);
 
-  const error = await t.throwsAsync(callPlayer(destination, "Play"));
-  t.regex(errorText(error), /No media session event handler is registered/);
-  t.truthy(session);
+  const error = await rejects(callPlayer(destination, "Play"));
+  expect(errorText(error)).toMatch(/No media session event handler is registered/);
+  expect(session).toBeTruthy();
 });
 
 serial(
   "advertises writable playback modes and waits for the renderer before replying",
-  async (t) => {
+  async () => {
     const { session, destination } = newSession();
     const { stdout: xml } = await execFileAsync("gdbus", [
       "introspect",
@@ -201,8 +211,8 @@ serial(
       OBJECT_PATH,
       "--xml",
     ]);
-    t.regex(xml, /<property[^>]*name="Shuffle"[^>]*access="readwrite"/);
-    t.regex(xml, /<property[^>]*name="LoopStatus"[^>]*access="readwrite"/);
+    expect(xml).toMatch(/<property[^>]*name="Shuffle"[^>]*access="readwrite"/);
+    expect(xml).toMatch(/<property[^>]*name="LoopStatus"[^>]*access="readwrite"/);
 
     session.setEventHandler(async (_err, event) => {
       if (event.type === "SetShuffle") {
@@ -215,33 +225,33 @@ serial(
     });
 
     await setProperty(destination, "Shuffle", "<true>");
-    t.is(await getProperty(destination, "Shuffle"), "true");
-    t.is(await getProperty(destination, "LoopStatus"), "Playlist");
+    expect(await getProperty(destination, "Shuffle")).toBe("true");
+    expect(await getProperty(destination, "LoopStatus")).toBe("Playlist");
     for (const status of ["Track", "None", "Playlist"]) {
       await setProperty(destination, "LoopStatus", `<'${status}'>`);
-      t.is(await getProperty(destination, "LoopStatus"), status);
-      t.is(await getProperty(destination, "Shuffle"), "false");
+      expect(await getProperty(destination, "LoopStatus")).toBe(status);
+      expect(await getProperty(destination, "Shuffle")).toBe("false");
     }
   }
 );
 
-serial("rejects invalid or unconfirmed mode writes without changing properties", async (t) => {
+serial("rejects invalid or unconfirmed mode writes without changing properties", async () => {
   const { session, destination } = newSession();
   session.setEventHandler(async () => {
     throw new Error("mode was not confirmed");
   });
-  const invalid = await t.throwsAsync(setProperty(destination, "LoopStatus", "<'invalid'>"));
-  t.regex(errorText(invalid), /InvalidArgs/);
-  const rejected = await t.throwsAsync(setProperty(destination, "Shuffle", "<true>"));
-  t.regex(errorText(rejected), /mode was not confirmed/);
+  const invalid = await rejects(setProperty(destination, "LoopStatus", "<'invalid'>"));
+  expect(errorText(invalid)).toMatch(/InvalidArgs/);
+  const rejected = await rejects(setProperty(destination, "Shuffle", "<true>"));
+  expect(errorText(rejected)).toMatch(/mode was not confirmed/);
   session.setEventHandler(null);
-  const missing = await t.throwsAsync(setProperty(destination, "LoopStatus", "<'Track'>"));
-  t.regex(errorText(missing), /No media session event handler/);
-  t.is(await getProperty(destination, "LoopStatus"), "None");
-  t.is(await getProperty(destination, "Shuffle"), "false");
+  const missing = await rejects(setProperty(destination, "LoopStatus", "<'Track'>"));
+  expect(errorText(missing)).toMatch(/No media session event handler/);
+  expect(await getProperty(destination, "LoopStatus")).toBe("None");
+  expect(await getProperty(destination, "Shuffle")).toBe("false");
 });
 
-serial("publishes in-app mode changes together and suppresses unchanged signals", async (t) => {
+serial("publishes in-app mode changes together and suppresses unchanged signals", async () => {
   const { session, destination } = newSession();
   const client = new DbusClient("session");
   const changes: unknown[][] = [];
@@ -259,9 +269,9 @@ serial("publishes in-app mode changes together and suppresses unchanged signals"
   try {
     await session.setPlaybackMode(LoopStatus.Playlist, true);
     // The Get round trip also lets the queued signal reach the JS handler.
-    t.is(await getProperty(destination, "Shuffle"), "true");
+    expect(await getProperty(destination, "Shuffle")).toBe("true");
     await sleep(30);
-    t.deepEqual(changes, [
+    expect(changes).toEqual([
       [
         PLAYER_INTERFACE,
         {
@@ -273,14 +283,14 @@ serial("publishes in-app mode changes together and suppresses unchanged signals"
     ]);
     await session.setPlaybackMode(LoopStatus.Playlist, true);
     await sleep(30);
-    t.is(changes.length, 1);
+    expect(changes.length).toBe(1);
   } finally {
     subscription.unsubscribe();
     await client.disconnect();
   }
 });
 
-serial("interpolates Position between the throttled updates", async (t) => {
+serial("interpolates Position between the throttled updates", async () => {
   const { session, destination } = newSession();
 
   await session.updatePlaybackState({
@@ -295,11 +305,11 @@ serial("interpolates Position between the throttled updates", async (t) => {
   const second = await getPosition(destination);
   const delta = second - first;
 
-  t.true(delta >= 100_000, `Position only advanced ${delta} µs`);
-  t.true(delta < 900_000, `Position advanced a full stale interval: ${delta} µs`);
+  expect(delta, `Position only advanced ${delta} µs`).toBeGreaterThanOrEqual(100_000);
+  expect(delta, `Position advanced a full stale interval: ${delta} µs`).toBeLessThan(900_000);
 });
 
-serial("freezes Position while paused and does not trust the stale pause position", async (t) => {
+serial("freezes Position while paused and does not trust the stale pause position", async () => {
   const { session, destination } = newSession();
 
   await session.updatePlaybackState({
@@ -320,13 +330,13 @@ serial("freezes Position while paused and does not trust the stale pause positio
   });
 
   const paused = await getPosition(destination);
-  t.true(paused >= 2_100_000, `pause froze too early at ${paused} µs`);
+  expect(paused, `pause froze too early at ${paused} µs`).toBeGreaterThanOrEqual(2_100_000);
 
   await sleep(250);
-  t.is(await getPosition(destination), paused);
+  expect(await getPosition(destination)).toBe(paused);
 });
 
-serial("freezes Position during a buffering stall without changing the status", async (t) => {
+serial("freezes Position during a buffering stall without changing the status", async () => {
   const { session, destination } = newSession();
 
   await session.updatePlaybackState({
@@ -345,14 +355,14 @@ serial("freezes Position during a buffering stall without changing the status", 
   });
 
   const stalled = await getPosition(destination);
-  t.true(stalled >= 1_100_000, `stall froze too early at ${stalled} µs`);
-  t.is(await getProperty(destination, "PlaybackStatus"), "Playing");
+  expect(stalled, `stall froze too early at ${stalled} µs`).toBeGreaterThanOrEqual(1_100_000);
+  expect(await getProperty(destination, "PlaybackStatus")).toBe("Playing");
 
   await sleep(250);
-  t.is(await getPosition(destination), stalled);
+  expect(await getPosition(destination)).toBe(stalled);
 });
 
-serial("treats a paused seek as authoritative", async (t) => {
+serial("treats a paused seek as authoritative", async () => {
   const { session, destination } = newSession();
 
   await session.updatePlaybackState({
@@ -363,10 +373,10 @@ serial("treats a paused seek as authoritative", async (t) => {
     seeked: true,
   });
 
-  t.is(await getPosition(destination), 30_000_000);
+  expect(await getPosition(destination)).toBe(30_000_000);
 });
 
-serial("resets Position when the track changes", async (t) => {
+serial("resets Position when the track changes", async () => {
   const { session, destination } = newSession();
 
   await session.setMetadata({ trackId: "/com/163/music/1" });
@@ -380,5 +390,5 @@ serial("resets Position when the track changes", async (t) => {
   await session.setMetadata({ trackId: "/com/163/music/2" });
   const position = await getPosition(destination);
 
-  t.true(position < 200_000, `new track started at ${position} µs`);
+  expect(position, `new track started at ${position} µs`).toBeLessThan(200_000);
 });

@@ -29,7 +29,9 @@
     "coverage": "vitest run --coverage",
     "e2e": "playwright test",
     "build:plugins": "node tools/scripts/build-plugins.ts",
-    "check:plugins": "pnpm -r --if-present --filter \"./packages/plugin-*\" check"
+    "check:plugins": "pnpm -r --if-present --filter \"./packages/plugin-*\" check",
+    "test:native": "vitest run --config vitest.native.config.ts",
+    "build:native-tests": "node tools/scripts/build-native-tests.ts"
   },
   "keywords": [],
   "author": {
