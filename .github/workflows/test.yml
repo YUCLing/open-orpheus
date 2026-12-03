@@ -339,6 +339,111 @@ jobs:
           flags: rust
           token: ${{ secrets.CODECOV_TOKEN }}
 
+  # Native module integration tests against coverage-instrumented addons.
+  # `test-rust` owns the Rust unit suite; this covers the N-API boundary and
+  # real platform behavior, and its lcov merges into the same `rust` flag.
+  test-native:
+    name: Native modules (${{ matrix.platform }})
+    needs: changes
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true' || needs.changes.outputs.native == 'true' }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            platform: linux
+          - os: macos-latest
+            platform: macos
+          - os: windows-latest
+            platform: windows
+    environment:
+      name: codecov
+      deployment: false
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Resolve pinned Rust version
+        id: toolchain
+        uses: $/.github/actions/toolchain
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Setup Rust
+        uses: actions-rust-lang/setup-rust-toolchain@a188e68d0fd2bd36ad51dccb2b07ba6e75105f30 # v2.0.1
+        with:
+          toolchain: ${{ steps.toolchain.outputs.rust }}
+          components: llvm-tools-preview
+          # Separate namespace: instrumented artifacts must not mix with the
+          # release addons cached by test-node/test-e2e.
+          cache-shared-key: native-coverage
+
+      - name: Install cargo-llvm-cov
+        uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+        with:
+          tool: cargo-llvm-cov@0.9.1
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # dbus-run-session for the MPRIS specs; gdbus for their assertions.
+      - name: Install native test dependencies
+        if: matrix.platform == 'linux'
+        run: sudo apt-get update -y && sudo apt-get install -y dbus libglib2.0-bin
+
+      - name: Run native coverage
+        run: pnpm coverage:native
+
+      - name: Upload native coverage to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: coverage/native/lcov.info
+          flags: rust
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      - name: Upload native test results to Codecov
+        if: ${{ !cancelled() }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          report_type: test_results
+          files: test-report.junit.xml
+          flags: native-${{ matrix.platform }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+
+      # Platform unit tests that the Linux-only test-rust job never runs.
+      - name: Install cargo-nextest
+        if: matrix.platform != 'linux'
+        uses: taiki-e/install-action@c509219cf42fba86913069efd0ade2458c59337b # v2.90.1
+        with:
+          tool: nextest@0.9.144
+
+      - name: Run platform Rust tests
+        if: matrix.platform != 'linux'
+        run: cargo nextest run --workspace --locked --profile ci
+
+      - name: Upload platform test results to Codecov
+        if: ${{ matrix.platform != 'linux' && !cancelled() }}
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          report_type: test_results
+          files: target/nextest/ci/junit.xml
+          flags: rust-${{ matrix.platform }}
+          token: ${{ secrets.CODECOV_TOKEN }}
+
   # Generates the Flatpak manifest and actually builds it, so packaging
   # regressions are caught before a release is tagged.
   test-flathub:

@@ -26,7 +26,6 @@
         "@eslint/*",
         "typescript",
         "typescript-eslint",
-        "ava",
         "vitest",
         "@vitest/coverage-v8",
         "@playwright/test",
@@ -36,7 +35,6 @@
         "@electron-forge/*",
         "@electron/fuses",
         "electron-squirrel-startup",
-        "@oxc-node/*",
         "@emnapi/*",
         "oxfmt",
         "oxlint*"

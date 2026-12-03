@@ -9,6 +9,9 @@ on:
       rust:
         description: Rust files or Cargo metadata changed
         value: ${{ jobs.changes.outputs.rust }}
+      native:
+        description: Native test harness dependencies (pnpm workspace, lockfile, root package) changed
+        value: ${{ jobs.changes.outputs.native }}
       build:
         description: Application bundle inputs changed
         value: ${{ jobs.changes.outputs.build }}
@@ -33,6 +36,7 @@ jobs:
     outputs:
       node: ${{ steps.filter.outputs.node }}
       rust: ${{ steps.filter.outputs.rust }}
+      native: ${{ steps.filter.outputs.native }}
       build: ${{ steps.filter.outputs.build }}
       build_cross: ${{ steps.filter.outputs.build_cross }}
       flathub: ${{ steps.filter.outputs.flathub }}
@@ -90,7 +94,24 @@ jobs:
               - "Cargo.toml"
               - "Cargo.lock"
               - "modules/**/Cargo.toml"
+              - "modules/**/build.rs"
               - "modules/**/*.rs"
+              - "modules/**/__test__/**"
+              - "modules/**/package.json"
+              - "vitest.native.config.ts"
+              - "tools/scripts/build-native-tests.ts"
+              - "tools/scripts/coverage-native.ts"
+              - "tools/scripts/lib/native-addons.ts"
+              - "tools/scripts/lib/native-coverage-preload.mts"
+              - "tools/shared/native-modules.ts"
+            # The native tests run through pnpm + vitest + @napi-rs/cli, so a
+            # dependency-only update can break them even when no module source
+            # changed. Keep this separate from `rust` so JS-only bumps do not
+            # re-run the Rust unit suite.
+            native:
+              - "package.json"
+              - "pnpm-lock.yaml"
+              - "pnpm-workspace.yaml"
             build:
               - ".github/actions/toolchain/**"
               - ".github/workflows/changes.yml"

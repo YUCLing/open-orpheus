@@ -544,3 +544,32 @@ impl Database {
         Ok(object)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::Database;
+
+    fn unique(name: &str) -> String {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock before the Unix epoch")
+            .as_nanos();
+        format!("open-orpheus-database-{nanos}-{name}")
+    }
+
+    #[test]
+    fn opens_an_in_memory_database() {
+        let db = Database::new(":memory:".into()).expect("open an in-memory database");
+        assert!(db.file_path().is_empty());
+    }
+
+    #[test]
+    fn reports_a_missing_parent_directory() {
+        let path = std::env::temp_dir()
+            .join(unique("missing"))
+            .join("db.sqlite");
+        assert!(Database::new(path.to_string_lossy().into_owned()).is_err());
+    }
+}

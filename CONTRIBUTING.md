@@ -192,6 +192,7 @@ CI 跑的东西比 `pnpm lint` 多，下面这些命令建议都在本地过一�
 | Rust 格式    | `cargo fmt --all -- --check`                                           |                                                                   |
 | Rust lint    | `cargo clippy --workspace --all-targets --all-features -- -D warnings` | CI 在 Linux / macOS / Windows 三个平台都跑                        |
 | 单元测试     | `pnpm test`                                                            | 见[测试](#测试)                                                   |
+| 原生模块测试 | `pnpm build:native-tests && pnpm test:native`                          | 用例位于 `modules/*/__test__`，见[测试](#测试)                    |
 
 ### 代码风格
 
@@ -297,6 +298,24 @@ pnpm coverage      # 带覆盖率
 ```
 
 用例位于 `__test__/`，目录结构与 `src/` 对应。部分用例会加载原生模块，请先完成[构建原生模块](#构建原生模块)。
+
+### 原生模块测试
+
+```sh
+pnpm build:native-tests   # 以 dev profile 构建各 N-API 模块，产物写入模块目录
+pnpm test:native          # Vitest，运行 modules/*/__test__ 下的集成用例
+dbus-run-session -- pnpm test:native   # 需要 D-Bus 集成用例时
+```
+
+用例直接加载编译后的 `.node` 插件，所以必须先构建。`build:native-tests` 产出 debug 构建；`pnpm build:modules` 可恢复发布构建。没有 session bus 时 D-Bus 用例会自动跳过。
+
+也可以收集原生模块的 Rust 覆盖率（需要 `cargo-llvm-cov` 与 `llvm-tools-preview`）：
+
+```sh
+pnpm coverage:native   # 生成 coverage/native/lcov.info
+```
+
+该命令会以插桩方式重新构建 addon 并运行原生用例；Linux 下会自动在 session bus 中运行 D-Bus 用例。CI 会把各平台的 lcov 与 `cargo llvm-cov nextest` 的报告一起上传到 Codecov 的 `rust` flag。
 
 ### 端到端测试
 
