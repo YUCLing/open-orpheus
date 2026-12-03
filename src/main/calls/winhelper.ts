@@ -2,9 +2,11 @@ import { BrowserWindow, clipboard, nativeImage } from "electron";
 import path from "node:path";
 import os from "node:os";
 
+import { DesktopEnvironment, dragWindow, getDesktopEnvironment } from "@open-orpheus/window";
+
 import { SETTINGS } from "@shared/settings";
 import type { AppMenuItem } from "@shared/types/menu";
-import { DesktopEnvironment, dragWindow, getDesktopEnvironment } from "@open-orpheus/window";
+import { MainWindow } from "@main/windows/main";
 
 import { registerCallHandler } from "../calls";
 import { loadFromOrpheusUrl } from "../orpheus";
@@ -62,6 +64,9 @@ registerCallHandler<["minimize" | "maximize" | "restore" | "hide" | "show"], [bo
         wnd.show();
         break;
     }
+
+    const managed = ManagedWindow.fromBrowserWindow(wnd);
+    if (managed instanceof MainWindow) managed.sendSizeStatus();
 
     return [true];
   }

@@ -39,22 +39,17 @@ const mainWindowOptions = {
 } satisfies BrowserWindowConstructorOptions;
 
 /** Wire the main window's cross-window behaviour and lifecycle. */
-function setupMainWindow(mainWindow: BrowserWindow) {
+function setupMainWindow(mainWindow: MainWindow) {
+  const wnd = mainWindow.window;
+  if (!wnd || wnd.isDestroyed()) return;
   const isLinux = os.platform() === "linux";
 
-  const sendSizeStatus = () => {
-    sendIfAlive(
-      mainWindow,
-      "channel.call",
-      "winhelper.onSizeStatus",
-      ...getWindowSizeStatus(mainWindow)
-    );
-  };
+  const sendSizeStatus = mainWindow.sendSizeStatus.bind(mainWindow);
 
   const sendResizeDone = () => {
-    const bounds = mainWindow.getContentBounds();
+    const bounds = wnd.getContentBounds();
     const scaleFactor = screen.getDisplayMatching(bounds).scaleFactor;
-    sendIfAlive(mainWindow, "channel.call", "winhelper.onsizeWindowDone", {
+    sendIfAlive(wnd, "channel.call", "winhelper.onsizeWindowDone", {
       top: 0,
       left: 0,
       right: bounds.width * scaleFactor,
@@ -70,8 +65,8 @@ function setupMainWindow(mainWindow: BrowserWindow) {
     // check and carry physical pixels (the renderer divides them by
     // devicePixelRatio to get DIP).
     const sendSizeDoneAndStatus = () => {
-      const [status, width, height, scaleFactor] = getWindowSizeStatus(mainWindow);
-      sendIfAlive(mainWindow, "channel.call", "winhelper.onsizeWindowDone", {
+      const [status, width, height, scaleFactor] = getWindowSizeStatus(wnd);
+      sendIfAlive(wnd, "channel.call", "winhelper.onsizeWindowDone", {
         top: 0,
         left: 0,
         right: width,
@@ -79,7 +74,7 @@ function setupMainWindow(mainWindow: BrowserWindow) {
         deviceScaleFactor: scaleFactor,
       });
       sendIfAlive(
-        mainWindow,
+        wnd,
         "channel.call",
         "winhelper.onSizeStatus",
         status,
@@ -93,7 +88,7 @@ function setupMainWindow(mainWindow: BrowserWindow) {
     // resize, but this only syncs them at resize-end.
     let resizeEndTimer: NodeJS.Timeout | undefined;
 
-    mainWindow.on("resize", () => {
+    wnd.on("resize", () => {
       if (resizeEndTimer) {
         clearTimeout(resizeEndTimer);
       }
@@ -101,51 +96,62 @@ function setupMainWindow(mainWindow: BrowserWindow) {
       resizeEndTimer = setTimeout(sendSizeDoneAndStatus, 150);
     });
 
-    mainWindow.on("maximize", sendSizeDoneAndStatus);
-    mainWindow.on("minimize", sendSizeDoneAndStatus);
-    mainWindow.on("restore", sendSizeDoneAndStatus);
+    wnd.on("maximize", sendSizeDoneAndStatus);
+    wnd.on("minimize", sendSizeDoneAndStatus);
+    wnd.on("restore", sendSizeDoneAndStatus);
   } else {
-    mainWindow.on("maximize", sendSizeStatus);
-    mainWindow.on("minimize", sendSizeStatus);
-    mainWindow.on("restore", sendSizeStatus);
+    wnd.on("maximize", sendSizeStatus);
+    wnd.on("minimize", sendSizeStatus);
+    wnd.on("restore", sendSizeStatus);
     // The order is intentional, the renderer will catch it since there's a debounce
     // for size status events
-    mainWindow.on("resized", sendSizeStatus);
-    mainWindow.on("resized", sendResizeDone);
+    wnd.on("resized", sendSizeStatus);
+    wnd.on("resized", sendResizeDone);
   }
 
-  mainWindow.on("focus", () => {
-    sendIfAlive(mainWindow, "channel.call", "winhelper.onfocus");
+  wnd.on("focus", () => {
+    sendIfAlive(wnd, "channel.call", "winhelper.onfocus");
   });
-  mainWindow.on("blur", () => {
-    sendIfAlive(mainWindow, "channel.call", "winhelper.onlosefocus");
+  wnd.on("blur", () => {
+    sendIfAlive(wnd, "channel.call", "winhelper.onlosefocus");
   });
 
-  mainWindow.on("show", () => {
+  wnd.on("show", () => {
     LOGGER.debug("Main window shown");
     // Make sure mini player doesn't show together with main window
     void miniPlayerWindow.hide();
   });
 
-  setLifecycleState(LifecycleState.MainWindowCreated, mainWindow);
+  setLifecycleState(LifecycleState.MainWindowCreated, wnd);
 
   // Load App URL
   LOGGER.debug("Loading main window");
-  void mainWindow.loadURL("orpheus://orpheus/pub/app.html").then(
+  void wnd.loadURL("orpheus://orpheus/pub/app.html").then(
     () => LOGGER.info("Main window loaded"),
     (error) => LOGGER.error({ err: toError(error) }, "Failed to load main window")
   );
 
-  setMainWindow(mainWindow);
+  setMainWindow(wnd);
 }
 
-class MainWindow extends ManagedWindow {
+export class MainWindow extends ManagedWindow {
   constructor() {
     super();
     // Closing the main window asks the app to shut down; quitting closes it.
     this.requestCloseApproval(() => this.send("channel.call", "winhelper.onclose"));
-    setupMainWindow(this.createBrowserWindow(mainWindowOptions));
+    this.createBrowserWindow(mainWindowOptions);
+    setupMainWindow(this);
     LOGGER.info({ windowId: this.id }, "Main window created");
+  }
+
+  sendSizeStatus() {
+    if (!this.window || this.window.isDestroyed()) return;
+    sendIfAlive(
+      this.window,
+      "channel.call",
+      "winhelper.onSizeStatus",
+      ...getWindowSizeStatus(this.window)
+    );
   }
 }
 
