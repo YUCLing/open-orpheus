@@ -18,6 +18,10 @@
   <metadata_license>CC-BY-4.0</metadata_license>
   <project_license>MIT</project_license>
 
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+
   <supports>
     <control>pointing</control>
     <control>keyboard</control>
