@@ -1,4 +1,4 @@
-<h1><img src="../../assets/icon.svg" width="56" height="56" align="middle" alt="" /> Open Orpheus</h1>
+<h1><img src="../../assets/icon.svg" width="64" height="64" alt="Icon" /> Open Orpheus</h1>
 
 ![GitHub Actions Workflow Status](https://img.shields.io/github/actions/workflow/status/YUCLing/open-orpheus/release.yml)
 [![codecov](https://codecov.io/github/YUCLing/open-orpheus/graph/badge.svg?token=H00VYAIAWJ)](https://codecov.io/github/YUCLing/open-orpheus)
