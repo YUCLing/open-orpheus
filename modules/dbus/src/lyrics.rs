@@ -927,12 +927,16 @@ mod tests {
         interface.introspect_to_writer(&mut xml, 1);
         xml.push_str("</node>\n");
 
+        // Git may check the snapshot out with CRLF on Windows; the writer always
+        // emits LF, so normalize before comparing.
         let expected = include_str!(concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../docs/resources/dbus/io.github.yucling.OpenOrpheus.Lyrics.xml"
-        ));
+        ))
+        .replace("\r\n", "\n");
+        let actual = xml.replace("\r\n", "\n");
         assert_eq!(
-            expected, xml,
+            expected, actual,
             "the checked-in introspection snapshot is stale"
         );
     }

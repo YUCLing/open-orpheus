@@ -5,7 +5,7 @@ import { MediaSession, canShutdown } from "../index";
 test("creates an SMTC session and accepts metadata", () => {
   const session = new MediaSession();
   expect(() =>
-    session.setMetadata({ title: "Title", artist: "Artist", album: "Album", artUrl: "" })
+    session.setMetadata({ title: "Title", artist: "Artist", album: "Album" })
   ).not.toThrow();
   expect(() => session.setPlaybackStatus("playing")).not.toThrow();
   expect(() => session.setPlaybackStatus("paused")).not.toThrow();

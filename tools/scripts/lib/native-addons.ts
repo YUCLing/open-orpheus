@@ -1,7 +1,8 @@
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 
 import type { NativeModule } from "../../shared/native-modules.ts";
 
@@ -28,6 +29,17 @@ export interface NativeAddonBuild {
  */
 export function buildNativeAddons(options: BuildNativeAddonsOptions): NativeAddonBuild {
   const { modules, env = process.env } = options;
+  // Invoke the napi CLI through Node instead of a pnpm/shell shim: on Windows
+  // a shell would split an output directory containing spaces into separate
+  // arguments. The resolved CLI path is passed as one argv element.
+  const require = createRequire(import.meta.url);
+  const napiPackagePath = require.resolve("@napi-rs/cli/package.json");
+  const napiPackage = JSON.parse(readFileSync(napiPackagePath, "utf-8")) as {
+    bin?: string | Record<string, string>;
+  };
+  const napiBin = typeof napiPackage.bin === "string" ? napiPackage.bin : napiPackage.bin?.napi;
+  if (!napiBin) throw new Error("cannot locate the napi CLI entry point");
+  const napiCli = join(dirname(napiPackagePath), napiBin);
   const workDir = mkdtempSync(join(tmpdir(), "open-orpheus-native-"));
   const originals: Array<{ dir: string; file: string; backup: string }> = [];
   const created: Array<{ dir: string; file: string }> = [];
@@ -50,19 +62,16 @@ export function buildNativeAddons(options: BuildNativeAddonsOptions): NativeAddo
 
       const outputDir = join(workDir, "build", module.dirName);
       mkdirSync(outputDir, { recursive: true });
-      // pnpm resolves the workspace's napi CLI and handles Windows `.cmd`
-      // shims, which spawning `node_modules/.bin/napi` directly does not.
       const result = spawnSync(
-        "pnpm",
+        process.execPath,
         // No --profile: napi maps a profile name to `target/<triple>/<name>`,
         // but Cargo's `dev` profile directory is `debug`. The default (debug)
         // is what native tests and coverage need.
-        ["exec", "napi", "build", "--platform", "--output-dir", outputDir],
+        [napiCli, "build", "--platform", "--output-dir", outputDir],
         {
           cwd: module.path,
           env,
           stdio: "inherit",
-          shell: process.platform === "win32",
         }
       );
       if (result.status !== 0) {

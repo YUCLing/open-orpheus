@@ -345,7 +345,7 @@ jobs:
   test-native:
     name: Native modules (${{ matrix.platform }})
     needs: changes
-    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true' }}
+    if: ${{ github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true' || needs.changes.outputs.native == 'true' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     strategy:
