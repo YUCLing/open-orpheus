@@ -1,10 +1,15 @@
 //! Generic display-server MITM transport.
 //!
 //! This module owns the syscall hooking, socketpair proxying, and per-connection
-//! dispatch. It knows nothing about Wayland or X11 — each protocol registers a
-//! [`Protocol`] and receives raw byte chunks through [`ConnectionHandler`].
+//! dispatch. It knows nothing about Wayland or X11 — each display protocol
+//! registers a [`Protocol`] in [`registry`] and receives raw byte chunks through
+//! [`ConnectionHandler`].
 
+pub(crate) mod api;
+mod registry;
 pub(crate) mod syscalls;
+
+pub(crate) use registry::{Protocol, register_protocols};
 
 use std::{
     collections::HashMap,
@@ -15,7 +20,7 @@ use std::{
 use libc::{AF_UNIX, RTLD_DEFAULT, c_int, c_void, dlsym, msghdr};
 use sighook::{inline_hook_jump, unhook};
 
-// ── Transport types ───────────────────────────────────────────────────────
+// region: Transport types
 
 /// Which direction a chunk is travelling.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -74,15 +79,6 @@ impl Sink {
     }
 }
 
-/// A registered protocol endpoint (Wayland, X11, ...).
-pub(crate) trait Protocol: Send + Sync {
-    /// Whether this protocol owns a socket at `addr`.
-    fn matches(&self, addr: *const c_void, addrlen: u32) -> bool;
-
-    /// Create per-connection state once `connect()` is intercepted.
-    fn spawn(&self, app_fd: RawFd, real_fd: RawFd) -> Box<dyn ConnectionHandler>;
-}
-
 /// Per-connection protocol state. The transport hands raw chunks + ancillary
 /// data to it and forwards whatever it returns.
 pub(crate) trait ConnectionHandler: Send {
@@ -104,13 +100,12 @@ pub(crate) trait ConnectionHandler: Send {
     }
 }
 
-// ── Hook metadata ─────────────────────────────────────────────────────────
+// endregion
+// region: Hook metadata
 
 static HOOK_CONNECT_ADDR: OnceLock<u64> = OnceLock::new();
 static HOOK_CLOSE_ADDR: OnceLock<u64> = OnceLock::new();
 
-/// Registered protocols, populated at hook install time.
-static PROTOCOLS: OnceLock<Vec<Box<dyn Protocol>>> = OnceLock::new();
 /// Active connections keyed by the application fd.
 static CONNECTIONS: OnceLock<Mutex<HashMap<RawFd, Box<dyn ConnectionHandler>>>> = OnceLock::new();
 /// Per-connection [`Sink`]s, so public protocol APIs can inject messages.
@@ -128,15 +123,8 @@ pub(crate) fn sink_for(fd: RawFd) -> Option<Sink> {
     map.get(&fd).cloned()
 }
 
-fn find_protocol(addr: *const c_void, addrlen: u32) -> Option<&'static dyn Protocol> {
-    let protos = PROTOCOLS.get()?;
-    protos
-        .iter()
-        .map(|p| &**p)
-        .find(|p| p.matches(addr, addrlen))
-}
-
-// ── Message forwarding ────────────────────────────────────────────────────
+// endregion
+// region: Message forwarding
 
 /// Extract `SCM_RIGHTS` fds from a control buffer.
 fn extract_fds(cmsg_ptr: *mut c_void, cmsg_len: usize) -> Vec<RawFd> {
@@ -401,10 +389,11 @@ fn remove_connection(app_fd: RawFd, expected_real_fd: Option<RawFd>) {
     }
 }
 
-// ── Hook callbacks ─────────────────────────────────────────────────────────
+// endregion
+// region: Hook callbacks
 
 extern "C" fn hook_connect(fd: c_int, addr: *const c_void, addrlen: u32) -> c_int {
-    let Some(proto) = find_protocol(addr, addrlen) else {
+    let Some(proto) = registry::find(addr, addrlen) else {
         return syscalls::call_connect(fd, addr, addrlen);
     };
 
@@ -492,7 +481,8 @@ extern "C" fn hook_close(fd: c_int) -> c_int {
     syscalls::call_close(fd)
 }
 
-// ── Hook installation ─────────────────────────────────────────────────────
+// endregion
+// region: Hook installation
 
 macro_rules! install_hook {
     ($addr_slot:expr, $name:literal, $detour_fn:expr) => {{
@@ -513,20 +503,15 @@ macro_rules! install_hook {
     }};
 }
 
-pub(crate) fn init_hooks() {
+pub(crate) fn init_hooks(protocols: Vec<Box<dyn Protocol>>) {
     CONNECTIONS.get_or_init(|| Mutex::new(HashMap::new()));
     SINKS.get_or_init(|| Mutex::new(HashMap::new()));
     CONNECTION_LIFECYCLE.get_or_init(|| Mutex::new(()));
 
-    super::wayland::init_state();
-    super::x11::init_state();
-
-    PROTOCOLS.get_or_init(|| {
-        vec![
-            Box::new(super::wayland::WaylandProtocol),
-            Box::new(super::x11::X11Protocol),
-        ]
-    });
+    let Some(registry) = registry::install(protocols) else {
+        return;
+    };
+    registry.init();
 
     install_hook!(HOOK_CONNECT_ADDR, "connect", hook_connect);
     install_hook!(HOOK_CLOSE_ADDR, "close", hook_close);
@@ -548,8 +533,7 @@ pub(crate) fn remove_hooks() {
         }
     }
 
-    super::wayland::clear_state();
-    super::x11::clear_state();
+    registry::shutdown();
 
     if let Some(addr) = HOOK_CLOSE_ADDR.get() {
         let _ = unhook(*addr);
@@ -633,3 +617,4 @@ mod tests {
         assert_eq!(cleanup_count.load(Ordering::Relaxed), 1);
     }
 }
+// endregion

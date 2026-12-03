@@ -1,422 +1,38 @@
-use std::{
-    sync::{Arc, Condvar, Mutex},
-    time::Duration,
+//! X11 injection facade.
+//!
+//! The implementations live with the feature module that owns them: EWMH move
+//! and background requests in `modules::ewmh`, input regions in `modules::shape`
+//! and pointer queries in `modules::query_pointer`. The test suite for the
+//! injection paths stays here because it exercises them together.
+
+pub(crate) use super::super::modules::ewmh::{move_window, set_window_as_background};
+#[cfg(test)]
+pub(crate) use super::super::modules::ewmh::{
+    build_allow_touch_reject, build_change_property_payload, build_moveresize_move_payload,
+    build_release, build_touch_end,
 };
-
-use crate::linux::Rect;
-
-use super::super::proxy::{Sink, sink_for};
-use super::codec::*;
-use super::state::*;
-
-/// Drag the given X11 window by synthesizing the `_NET_WM_MOVERESIZE`
-/// protocol: UngrabPointer + SendEvent(ClientMessage) + GetInputFocus.
-///
-/// A drag initiated from a touch sequence needs two extra steps a button
-/// drag does not: reject the touch via `XIAllowTouchEvents` so the WM's
-/// core-pointer grab actually follows the finger, and feed the client a
-/// synthetic `XI_TouchEnd` so Chromium doesn't keep an unterminated touch.
-pub(crate) fn move_window(conn: &mut X11Conn, sink: &Sink, window: u32) -> bool {
-    let Some(atom) = conn.net_wm_moveresize else {
-        return false;
-    };
-    if conn.root_window == 0 {
-        return false;
-    }
-
-    let is_touch = conn.last_gesture == Some(GestureKind::TouchBegin);
-    let can_reject = is_touch && conn.xi_opcode.is_some();
-
-    // Injected requests: UngrabPointer, SendEvent, GetInputFocus, plus
-    // XIAllowTouchEvents for touch-initiated drags.
-    conn.begin_injected_requests(if can_reject { 4 } else { 3 });
-
-    // Synthesize the matching terminator so the client doesn't see a stuck
-    // button or an unterminated touch sequence.
-    if can_reject {
-        if let Some(end) = conn
-            .last_touch_begin
-            .as_ref()
-            .and_then(|begin| build_touch_end(begin, conn.is_le))
-        {
-            conn.pending_inbound.extend_from_slice(&end);
-        }
-    } else if let Some(release) = conn
-        .last_button_press
-        .as_ref()
-        .and_then(|p| build_release(p, conn.is_le))
-    {
-        conn.pending_inbound.extend_from_slice(&release);
-    }
-
-    let mut payload = build_moveresize_move_payload(conn, window, atom);
-    if can_reject && let Some(begin) = conn.last_touch_begin.as_ref() {
-        payload.extend_from_slice(&build_allow_touch_reject(conn, begin));
-    }
-    sink.send_to_server(&payload)
-}
-
-/// Core ButtonPress → ButtonRelease; XI2 ButtonPress → ButtonRelease.
-fn build_release(press: &[u8], is_le: bool) -> Option<Vec<u8>> {
-    let mut release = press.to_vec();
-    let code = release[0] & 0x7F;
-    if code == 4 {
-        release[0] = (release[0] & 0x80) | 5;
-    } else if code == 35 && release.len() >= 10 {
-        write_u16(&mut release[8..10], 5, is_le);
-    }
-    Some(release)
-}
-
-/// Morph a captured `XI_TouchBegin` into a synthetic `XI_TouchEnd` by flipping
-/// the evtype. The captured bytes were already sequence-rewritten into client
-/// space, so the result can be queued straight into `pending_inbound`
-/// (mirroring how `build_release` reuses the press bytes).
-fn build_touch_end(begin: &[u8], is_le: bool) -> Option<Vec<u8>> {
-    if begin.len() < 10 {
-        return None;
-    }
-    let mut end = begin.to_vec();
-    write_u16(&mut end[8..10], XI_EV_TOUCH_END, is_le);
-    Some(end)
-}
-
-/// Build an `XIAllowTouchEvents(XIRejectTouch)` request for the captured touch
-/// sequence. Rejecting hands the sequence over to core-pointer emulation so the
-/// window manager's interactive-move grab actually follows the finger.
-///
-/// Wire format is the XI 2.2 `xXI2_2AllowEventsReq`: it is the XIAllowEvents
-/// request (`ReqType = XI_ALLOW_EVENTS`) with `touchid`/`grab_window` appended.
-fn build_allow_touch_reject(conn: &X11Conn, begin: &[u8]) -> Vec<u8> {
-    let is_le = conn.is_le;
-
-    // xXIDeviceEvent wire offsets: deviceid@10, detail(touch id)@16,
-    // event window@24.
-    let deviceid = r16(&begin[10..12], is_le);
-    let touchid = r32(&begin[16..20], is_le);
-    // XIAllowTouchEvents wants the window the touch was delivered to (the
-    // xXIDeviceEvent `event` field), not the root.
-    let grab_window = if begin.len() >= 28 {
-        r32(&begin[24..28], is_le)
-    } else {
-        conn.root_window
-    };
-
-    // xXI2_2AllowEventsReq layout (24 bytes = length 6):
-    //   reqType, ReqType, length, deviceid, pad, mode, time, touchid,
-    //   grab_window.
-    let mut p = vec![0u8; 24];
-    p[0] = conn.xi_opcode.unwrap_or(0);
-    p[1] = XI_ALLOW_EVENTS;
-    write_u16(&mut p[2..4], 6, is_le);
-    write_u16(&mut p[4..6], deviceid, is_le);
-    // p[6..8] pad
-    write_u32(&mut p[8..12], XI_REJECT_TOUCH, is_le);
-    write_u32(&mut p[12..16], 0, is_le); // time = CurrentTime (0)
-    write_u32(&mut p[16..20], touchid, is_le);
-    write_u32(&mut p[20..24], grab_window, is_le);
-    p
-}
-
-fn build_moveresize_move_payload(conn: &X11Conn, window: u32, atom: u32) -> Vec<u8> {
-    let is_le = conn.is_le;
-    let mut p = vec![0u8; 56];
-
-    // 1) UngrabPointer — release any active button grab before the move.
-    p[0] = 27;
-    write_u16(&mut p[2..4], 2, is_le); // request length: 2 words
-    write_u32(&mut p[4..8], 0, is_le); // grab window = PointerWindow
-
-    // 2) SendEvent wrapping a ClientMessage(_NET_WM_MOVERESIZE).
-    p[8] = 25;
-    p[9] = 0; // propagate = false
-    write_u16(&mut p[10..12], 11, is_le); // request length: 11 words
-    write_u32(&mut p[12..16], conn.root_window, is_le);
-    write_u32(&mut p[16..20], 0x180000, is_le); // SubstructureRedirect | SubstructureNotify
-
-    p[20] = 33; // ClientMessage
-    p[21] = 32; // format = 32-bit
-    write_u16(&mut p[22..24], 0, is_le); // sequence — filled in by the server
-    write_u32(&mut p[24..28], window, is_le);
-    write_u32(&mut p[28..32], atom, is_le); // _NET_WM_MOVERESIZE
-    write_u32(&mut p[32..36], conn.root_x as u32, is_le);
-    write_u32(&mut p[36..40], conn.root_y as u32, is_le);
-    write_u32(&mut p[40..44], 8, is_le); // direction = _NET_WM_MOVERESIZE_MOVE
-    write_u32(&mut p[44..48], conn.button as u32, is_le);
-    write_u32(&mut p[48..52], 1, is_le); // source = application
-
-    // 3) GetInputFocus — force an immediate reply so the client's poll/select
-    //    wakes and flushes the queued synthetic ButtonRelease; its reply is
-    //    dropped via injected_seqs tracking in filter.rs.
-    p[52] = 43;
-    p[53] = 0; // pad
-    write_u16(&mut p[54..56], 1, is_le); // request length: 1 word
-
-    p
-}
-
-pub(crate) fn set_input_region(
-    conn: &mut X11Conn,
-    sink: &Sink,
-    window: u32,
-    rects: Option<&[Rect]>,
-) -> bool {
-    let Some(shape_opcode) = conn.shape_opcode else {
-        return false;
-    };
-
-    conn.begin_injected_requests(1);
-
-    let is_le = conn.is_le;
-
-    if let Some(rects) = rects {
-        let num_rects = rects.len();
-        let length = 4 + num_rects * 2;
-        let mut payload = vec![0u8; length * 4];
-
-        payload[0] = shape_opcode;
-        payload[1] = 1; // ShapeRectangles
-        write_u16(&mut payload[2..4], length as u16, is_le);
-        payload[4] = 0; // operation = ShapeSet
-        payload[5] = 2; // destination_kind = ShapeInput
-        payload[6] = 0; // ordering = UnSorted
-        payload[7] = 0; // pad
-        write_u32(&mut payload[8..12], window, is_le);
-        write_u16(&mut payload[12..14], 0, is_le); // x_offset
-        write_u16(&mut payload[14..16], 0, is_le); // y_offset
-
-        for (i, r) in rects.iter().enumerate() {
-            let off = 16 + i * 8;
-            write_u16(&mut payload[off..off + 2], r.x as u16, is_le);
-            write_u16(&mut payload[off + 2..off + 4], r.y as u16, is_le);
-            write_u16(&mut payload[off + 4..off + 6], r.w as u16, is_le);
-            write_u16(&mut payload[off + 6..off + 8], r.h as u16, is_le);
-        }
-        sink.send_to_server(&payload)
-    } else {
-        let mut payload = [0u8; 20];
-
-        payload[0] = shape_opcode;
-        payload[1] = 2; // ShapeMask
-        write_u16(&mut payload[2..4], 5, is_le); // length: 5 words = 20 bytes
-        payload[4] = 0; // operation = ShapeSet
-        payload[5] = 2; // destination_kind = ShapeInput
-        payload[6] = 0; // pad
-        payload[7] = 0; // pad
-        write_u32(&mut payload[8..12], window, is_le);
-        write_u16(&mut payload[12..14], 0, is_le); // x_offset
-        write_u16(&mut payload[14..16], 0, is_le); // y_offset
-        write_u32(&mut payload[16..20], 0, is_le); // source_bitmap = None (0) defaults region reset
-
-        sink.send_to_server(&payload)
-    }
-}
-
-// ── EWMH properties ────────────────────────────────────────────────────────
-
-/// The `XA_ATOM` type id, pre-interned by every X server for atom properties.
-const XA_ATOM: u32 = 4;
-
-/// Build a `ChangeProperty(window, property, XA_ATOM, 32, Replace, values)`
-/// request (opcode 18).
-///
-/// The value words are written with the client's byte order: 32-bit property
-/// data travels in the client's order and the server swaps it when the two
-/// orders differ. Both EWMH properties this is used for are lists of atoms, so
-/// the property type is always `XA_ATOM` and no extra atom lookup is needed.
-fn build_change_property_payload(
-    conn: &X11Conn,
-    window: u32,
-    property: u32,
-    values: &[u32],
-) -> Vec<u8> {
-    let is_le = conn.is_le;
-    // 6 header words, then one word per 32-bit value.
-    let words = 6 + values.len();
-    let mut p = vec![0u8; words * 4];
-
-    p[0] = 18; // ChangeProperty
-    p[1] = 0; // mode = Replace
-    write_u16(&mut p[2..4], words as u16, is_le);
-    write_u32(&mut p[4..8], window, is_le);
-    write_u32(&mut p[8..12], property, is_le);
-    write_u32(&mut p[12..16], XA_ATOM, is_le);
-    p[16] = 32; // format
-    // p[17..19] pad
-    write_u32(&mut p[20..24], values.len() as u32, is_le);
-
-    for (i, value) in values.iter().enumerate() {
-        let off = 24 + i * 4;
-        write_u32(&mut p[off..off + 4], *value, is_le);
-    }
-
-    p
-}
-
-/// Put `window` in the background: `_NET_WM_WINDOW_TYPE` =
-/// `_NET_WM_WINDOW_TYPE_DESKTOP`, then `_NET_WM_STATE` =
-/// `_NET_WM_STATE_BELOW`.
-///
-/// The state is written on its own, without `_NET_WM_STATE_STICKY`: a window
-/// manager rewrites this property wholesale, and the shape that was observed to
-/// survive on KWin is a single `_NET_WM_STATE_BELOW`.
-///
-/// `_NET_WM_STATE_ABOVE` is the layer above *normal* windows and contradicts
-/// `BELOW`, so it is never set.
-///
-/// Returns `false`, sending nothing, until every atom has been interned (and
-/// therefore until the connection setup probes have been answered).
-pub(crate) fn set_window_as_background(conn: &mut X11Conn, sink: &Sink, window: u32) -> bool {
-    let Some(property) = conn.net_wm.window_type else {
-        return false;
-    };
-    let Some(desktop) = conn.net_wm.window_type_desktop else {
-        return false;
-    };
-    let Some(state) = conn.net_wm.state else {
-        return false;
-    };
-    let Some(below) = conn.net_wm.state_below else {
-        return false;
-    };
-
-    conn.begin_injected_requests(2);
-
-    let mut payload =
-        build_change_property_payload(conn, window, property, std::slice::from_ref(&desktop));
-    payload.extend_from_slice(&build_change_property_payload(
-        conn,
-        window,
-        state,
-        &[below],
-    ));
-
-    let sent = sink.send_to_server(&payload);
-    // What was actually put on the wire, so it can be compared against what
-    // `xprop` reports for the window.
-    eprintln!(
-        "[window:x11] window={window:#x} type={property:#x}->{desktop:#x} state={state:#x}->[{below:#x}] sent={sent}"
-    );
-
-    sent
-}
-
-pub(crate) fn query_pointer(window: u32) -> Option<(i16, i16)> {
-    let fd = last_active_fd()?;
-    let sink = sink_for(fd)?;
-    let write_lock = sink.write_lock.as_ref()?;
-    let write_guard = write_lock.lock().ok()?;
-
-    let pending = Arc::new(QueryPointerPending {
-        result: Mutex::new(None),
-        condvar: Condvar::new(),
-    });
-
-    let (is_le, window) = {
-        let m = X11_CONNS.get()?;
-        let mut map = m.lock().ok()?;
-        let conn = map.get_mut(&fd)?;
-
-        conn.query_pointer_pending = Some(Arc::clone(&pending));
-
-        // If window is 0, fall back to the tracked root window
-        let effective_window = if window == 0 {
-            if conn.root_window == 0 {
-                return None;
-            }
-            conn.root_window
-        } else {
-            window
-        };
-
-        // Manually track the injected QueryPointer request sequence
-        conn.server_seq = conn.server_seq.wrapping_add(1);
-        conn.seq_offset = conn.seq_offset.wrapping_add(1);
-        conn.injected_seqs
-            .insert(conn.server_seq, InjectedType::QueryPointer);
-        // Offset starts at the injected request's own sequence (see
-        // begin_injected_requests for why this matters).
-        conn.offset_transitions
-            .push((conn.server_seq, conn.seq_offset));
-        if conn.offset_transitions.len() > 32 {
-            conn.offset_transitions.drain(0..16);
-        }
-        conn.injected_seqs
-            .retain(|&k, _| conn.server_seq.wrapping_sub(k) < 32768);
-
-        (conn.is_le, effective_window)
-    };
-
-    let mut payload = [0u8; 8];
-    payload[0] = 38; // QueryPointer opcode
-    write_u16(&mut payload[2..4], 2, is_le); // length = 2 words
-    write_u32(&mut payload[4..8], window, is_le);
-
-    if !sink.send_to_server(&payload) {
-        // Roll back sequence tracking and pending state on send failure
-        if let Some(m) = X11_CONNS.get()
-            && let Ok(mut map) = m.lock()
-            && let Some(conn) = map.get_mut(&fd)
-        {
-            conn.query_pointer_pending = None;
-            conn.injected_seqs.remove(&conn.server_seq);
-            conn.offset_transitions.pop();
-            conn.server_seq = conn.server_seq.wrapping_sub(1);
-            conn.seq_offset = conn.seq_offset.wrapping_sub(1);
-        }
-        return None;
-    }
-    // Release write lock before waiting — inbound processing in filter.rs does
-    // not require the write lock, so the proxy loop can still deliver the reply.
-    drop(write_guard);
-
-    // Wait for the reply to arrive via feed_inbound
-    let result = {
-        let mut result_guard = pending.result.lock().ok()?;
-        while result_guard.is_none() {
-            let (guard, timeout_result) = pending
-                .condvar
-                .wait_timeout(result_guard, Duration::from_millis(500))
-                .ok()?;
-            result_guard = guard;
-            if timeout_result.timed_out() {
-                // Drop result_guard before acquiring X11_CONNS to avoid
-                // deadlock: feed_inbound locks X11_CONNS → pending.result,
-                // so we must not hold pending.result while locking X11_CONNS.
-                drop(result_guard);
-                if let Some(m) = X11_CONNS.get()
-                    && let Ok(mut map) = m.lock()
-                    && let Some(conn) = map.get_mut(&fd)
-                {
-                    conn.query_pointer_pending = None;
-                }
-                return None;
-            }
-        }
-        *result_guard
-    };
-
-    // Clean up
-    if let Some(m) = X11_CONNS.get()
-        && let Ok(mut map) = m.lock()
-        && let Some(conn) = map.get_mut(&fd)
-    {
-        conn.query_pointer_pending = None;
-    }
-
-    result
-}
+pub(crate) use super::super::modules::query_pointer::query_pointer;
+pub(crate) use super::super::modules::shape::set_input_region;
 
 #[cfg(test)]
 mod tests {
+    use crate::linux::Rect;
+    use crate::linux::proxy::api::Sink;
+    use crate::linux::x11::state::*;
+    use crate::linux::x11::modules::xinput2::{
+        XI_ALLOW_EVENTS, XI_EV_TOUCH_BEGIN, XI_EV_TOUCH_END, XI_GENERIC_EVENT, XI_REJECT_TOUCH,
+    };
     use std::io::Read;
     use std::os::fd::{AsRawFd, RawFd};
     use std::os::unix::net::UnixStream;
-    use std::time::Instant;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     use crate::linux::proxy::SINKS;
 
-    use super::super::filter::feed_inbound;
+    use crate::linux::x11::codec::*;
+    use crate::linux::x11::pipeline::feed_inbound;
+    use crate::linux::x11::state::X11Conn;
     use super::*;
 
     /// A connection that is ready to have a drag or a shape change injected.
@@ -424,16 +40,16 @@ mod tests {
         let mut conn = X11Conn::new();
         conn.is_le = true;
         conn.root_window = 0x1000;
-        conn.root_x = 10;
-        conn.root_y = 20;
-        conn.button = 1;
-        conn.net_wm_moveresize = Some(0xABCD);
-        conn.net_wm.window_type = Some(0x11);
-        conn.net_wm.window_type_desktop = Some(0x12);
-        conn.net_wm.state = Some(0x13);
-        conn.net_wm.state_below = Some(0x14);
-        conn.shape_opcode = Some(130);
-        conn.xi_opcode = Some(131);
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).root_x = 10;
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).root_y = 20;
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).button = 1;
+        crate::linux::x11::modules::ewmh::state(&mut conn).net_wm_moveresize = Some(0xABCD);
+        crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.window_type = Some(0x11);
+        crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.window_type_desktop = Some(0x12);
+        crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.state = Some(0x13);
+        crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.state_below = Some(0x14);
+        crate::linux::x11::modules::shape::state(&mut conn).opcode = Some(130);
+        crate::linux::x11::modules::xinput2::state(&mut conn).opcode = Some(131);
         conn
     }
 
@@ -628,8 +244,8 @@ mod tests {
     fn a_button_drag_replays_a_release() {
         let (sink, mut peer) = sink();
         let mut conn = conn();
-        conn.last_gesture = Some(GestureKind::Button);
-        conn.last_button_press = Some(core_press(1));
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).last_gesture = Some(crate::linux::x11::modules::pointer_gestures::GestureKind::Button);
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).last_button_press = Some(core_press(1));
 
         assert!(move_window(&mut conn, &sink, 0x5000));
 
@@ -640,7 +256,7 @@ mod tests {
         assert_eq!(
             conn.injected_seqs
                 .values()
-                .filter(|t| **t == InjectedType::Other)
+                .filter(|reply| reply.kind == 0)
                 .count(),
             3
         );
@@ -650,8 +266,8 @@ mod tests {
     fn a_touch_drag_rejects_the_sequence_and_ends_it() {
         let (sink, mut peer) = sink();
         let mut conn = conn();
-        conn.last_gesture = Some(GestureKind::TouchBegin);
-        conn.last_touch_begin = Some(touch_begin());
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).last_gesture = Some(crate::linux::x11::modules::pointer_gestures::GestureKind::TouchBegin);
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).last_touch_begin = Some(touch_begin());
 
         assert!(move_window(&mut conn, &sink, 0x5000));
 
@@ -668,10 +284,10 @@ mod tests {
     fn a_touch_without_the_xi_extension_falls_back_to_a_release() {
         let (sink, mut peer) = sink();
         let mut conn = conn();
-        conn.xi_opcode = None;
-        conn.last_gesture = Some(GestureKind::TouchBegin);
-        conn.last_touch_begin = Some(touch_begin());
-        conn.last_button_press = Some(core_press(1));
+        crate::linux::x11::modules::xinput2::state(&mut conn).opcode = None;
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).last_gesture = Some(crate::linux::x11::modules::pointer_gestures::GestureKind::TouchBegin);
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).last_touch_begin = Some(touch_begin());
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).last_button_press = Some(core_press(1));
 
         assert!(move_window(&mut conn, &sink, 0x5000));
 
@@ -684,7 +300,7 @@ mod tests {
         let (sink, mut peer) = sink();
 
         let mut without_atom = conn();
-        without_atom.net_wm_moveresize = None;
+        crate::linux::x11::modules::ewmh::state(&mut without_atom).net_wm_moveresize = None;
         assert!(!move_window(&mut without_atom, &sink, 0x5000));
         assert!(without_atom.pending_inbound.is_empty());
 
@@ -699,8 +315,8 @@ mod tests {
     fn a_failed_drag_send_is_reported() {
         let sink = dead_sink();
         let mut conn = conn();
-        conn.last_gesture = Some(GestureKind::Button);
-        conn.last_button_press = Some(core_press(1));
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).last_gesture = Some(crate::linux::x11::modules::pointer_gestures::GestureKind::Button);
+        crate::linux::x11::modules::pointer_gestures::state(&mut conn).last_button_press = Some(core_press(1));
 
         assert!(!move_window(&mut conn, &sink, 0x5000));
     }
@@ -816,7 +432,7 @@ mod tests {
         assert_eq!(
             conn.injected_seqs
                 .values()
-                .filter(|t| **t == InjectedType::Other)
+                .filter(|reply| reply.kind == 0)
                 .count(),
             2
         );
@@ -829,10 +445,10 @@ mod tests {
         for missing in 0..4 {
             let mut conn = conn();
             match missing {
-                0 => conn.net_wm.window_type = None,
-                1 => conn.net_wm.window_type_desktop = None,
-                2 => conn.net_wm.state = None,
-                _ => conn.net_wm.state_below = None,
+                0 => crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.window_type = None,
+                1 => crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.window_type_desktop = None,
+                2 => crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.state = None,
+                _ => crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.state_below = None,
             }
 
             assert!(
@@ -860,7 +476,7 @@ mod tests {
     fn a_region_needs_the_shape_extension() {
         let (sink, mut peer) = sink();
         let mut conn = conn();
-        conn.shape_opcode = None;
+        crate::linux::x11::modules::shape::state(&mut conn).opcode = None;
 
         assert!(!set_input_region(&mut conn, &sink, 0x5000, None));
         assert!(!set_input_region(
@@ -937,7 +553,7 @@ mod tests {
             let conn = map.get(&self.fd)?;
             conn.injected_seqs
                 .iter()
-                .find(|(_, kind)| **kind == InjectedType::QueryPointer)
+                .find(|(_, reply)| reply.kind == crate::linux::x11::modules::query_pointer::KIND_QUERY_POINTER)
                 .map(|(seq, _)| *seq)
         }
 
@@ -990,7 +606,7 @@ mod tests {
 
         assert_eq!(query.join().expect("no panic"), Some((-7, 9)));
         assert!(
-            fixture.with_conn(|c| c.query_pointer_pending.is_none()),
+            fixture.with_conn(|c| crate::linux::x11::modules::query_pointer::state_ref(c).pending.is_none()),
             "the pending query is cleared"
         );
     }
@@ -1021,7 +637,7 @@ mod tests {
             before,
             "the sequence bookkeeping is rolled back"
         );
-        assert!(fixture.with_conn(|c| c.query_pointer_pending.is_none()));
+        assert!(fixture.with_conn(|c| crate::linux::x11::modules::query_pointer::state_ref(c).pending.is_none()));
         assert!(fixture.injected_sequence().is_none());
     }
 
@@ -1037,7 +653,7 @@ mod tests {
             started.elapsed() >= Duration::from_millis(450),
             "it waits for the reply before giving up"
         );
-        assert!(fixture.with_conn(|c| c.query_pointer_pending.is_none()));
+        assert!(fixture.with_conn(|c| crate::linux::x11::modules::query_pointer::state_ref(c).pending.is_none()));
     }
 
     #[test]
@@ -1051,3 +667,4 @@ mod tests {
         assert_eq!(query_pointer(0), None, "no active fd");
     }
 }
+// endregion

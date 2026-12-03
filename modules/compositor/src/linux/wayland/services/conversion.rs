@@ -13,41 +13,45 @@
 //! drops the xdg-shell traffic that follows; nothing there binds a global or
 //! decides a role.
 
-use super::super::codec::{Iface, WlMessage};
+use super::super::codec::Iface;
+#[cfg(test)]
+use super::super::codec::WlMessage;
 use super::super::layer_shell;
 use super::super::outputs;
 use super::super::state::{LayerWindow, SurfaceRole, WaylandConn};
-use super::Action;
 #[cfg(test)]
-use super::Effects;
+use crate::linux::wayland::dispatch::Action;
+#[cfg(test)]
+use crate::linux::wayland::dispatch::Effects;
 
 /// Track the interfaces the compositor advertises.
+#[cfg(test)]
 pub(crate) fn on_registry_global(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
     if let Some(name) = msg.u32_arg(8)
         && let Some((interface, after)) = msg.str_arg(12)
         && let Some(version) = msg.u32_arg(after)
     {
-        conn.globals.insert(name, (interface.to_string(), version));
+        crate::linux::wayland::interfaces::core::registry(conn).globals.insert(name, (interface.to_string(), version));
         if interface == outputs::INTERFACE {
             outputs::advertised(conn, name);
         }
         if interface == layer_shell::INTERFACE {
-            conn.layer_shell_global = Some((name, version));
+            crate::linux::wayland::interfaces::layer_shell::state(conn).layer_shell_global = Some((name, version));
         }
     }
     Action::Forward
 }
 
 /// Forget a global the compositor withdrew.
+#[cfg(test)]
 pub(crate) fn on_registry_global_remove(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
     if let Some(name) = msg.u32_arg(8) {
-        conn.globals.remove(&name);
+        crate::linux::wayland::interfaces::core::registry(conn).globals.remove(&name);
         outputs::withdrawn(conn, name);
-        if conn
-            .layer_shell_global
+        if crate::linux::wayland::interfaces::layer_shell::state(conn).layer_shell_global
             .is_some_and(|(global, _)| global == name)
         {
-            conn.layer_shell_global = None;
+            crate::linux::wayland::interfaces::layer_shell::state(conn).layer_shell_global = None;
         }
     }
     Action::Forward
@@ -71,15 +75,15 @@ pub(crate) fn convert_to_layer_surface(
     toplevel_id: u32,
     options: layer_shell::LayerShellOptions,
 ) -> Option<Vec<Vec<u8>>> {
-    let (global_name, version) = conn.layer_shell_global?;
-    let registry_id = conn.registry_id?;
+    let (global_name, version) = crate::linux::wayland::interfaces::layer_shell::state(conn).layer_shell_global?;
+    let registry_id = crate::linux::wayland::interfaces::core::registry(conn).registry_id?;
 
-    let bound_now = conn.layer_shell_id.is_none();
-    let shell_id = match conn.layer_shell_id {
+    let bound_now = crate::linux::wayland::interfaces::layer_shell::state(conn).layer_shell_id.is_none();
+    let shell_id = match crate::linux::wayland::interfaces::layer_shell::state(conn).layer_shell_id {
         Some(id) => id,
         None => {
             let id = conn.alloc_injected_id()?;
-            conn.layer_shell_id = Some(id);
+            crate::linux::wayland::interfaces::layer_shell::state(conn).layer_shell_id = Some(id);
             conn.ifaces.insert(id, Iface::ZwlrLayerShell);
             id
         }
@@ -138,27 +142,29 @@ pub(crate) fn convert_to_layer_surface(
     ));
 
     conn.ifaces.insert(toplevel_id, Iface::ZwlrLayerSurface);
-    conn.layer_windows.insert(
+    crate::linux::wayland::interfaces::layer_shell::state(conn).layer_windows.insert(
         toplevel_id,
         LayerWindow {
             wl_surface: surface_id,
             xdg_surface: xdg_surface_id,
         },
     );
-    conn.surface_roles
+    crate::linux::wayland::services::role::role_state(conn).surface_roles
         .insert(surface_id, SurfaceRole::Layer(options));
-    conn.wl_to_layer.insert(surface_id, toplevel_id);
-    conn.xdg_to_layer.insert(xdg_surface_id, toplevel_id);
+    crate::linux::wayland::interfaces::layer_shell::state(conn).wl_to_layer.insert(surface_id, toplevel_id);
+    crate::linux::wayland::interfaces::layer_shell::state(conn).xdg_to_layer.insert(xdg_surface_id, toplevel_id);
 
     Some(messages)
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::codec::{
-        EVT_GLOBAL, EVT_GLOBAL_REMOVE, REQ_BIND, REQ_GET_LAYER_SURFACE, REQ_LAYER_SET_ANCHOR,
-        REQ_LAYER_SET_EXCLUSIVE_ZONE, REQ_LAYER_SET_KEYBOARD_INTERACTIVITY, REQ_LAYER_SET_MARGIN,
-        REQ_LAYER_SET_SIZE, WL_OUTPUT_RELEASE,
+    use super::super::super::interfaces::core::{
+        EVT_GLOBAL, EVT_GLOBAL_REMOVE, REQ_BIND, WL_OUTPUT_RELEASE,
+    };
+    use super::super::super::interfaces::layer_shell::{
+        REQ_GET_LAYER_SURFACE, REQ_LAYER_SET_ANCHOR, REQ_LAYER_SET_EXCLUSIVE_ZONE,
+        REQ_LAYER_SET_KEYBOARD_INTERACTIVITY, REQ_LAYER_SET_MARGIN, REQ_LAYER_SET_SIZE,
     };
     use super::super::super::layer_shell::{LAYER_OVERLAY, LayerShellOptions};
     use super::super::super::outputs;
@@ -166,7 +172,7 @@ mod tests {
     use super::super::super::test_support::{
         Registered, connected, fixture, header, message, options, u32_at, wl_string, word,
     };
-    use super::super::dispatch_request;
+    use crate::linux::wayland::dispatch::dispatch_request;
     use super::*;
 
     #[test]
@@ -180,11 +186,11 @@ mod tests {
 
         assert!(matches!(action, Action::Forward));
         assert_eq!(
-            conn.globals.get(&63).map(|(name, _)| name.as_str()),
+            crate::linux::wayland::interfaces::core::registry(&mut conn).globals.get(&63).map(|(name, _)| name.as_str()),
             Some("zwlr_layer_shell_v1")
         );
-        assert_eq!(conn.layer_shell_global, Some((63, 5)));
-        assert!(conn.globals.contains_key(&63));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_shell_global, Some((63, 5)));
+        assert!(crate::linux::wayland::interfaces::core::registry(&mut conn).globals.contains_key(&63));
     }
 
     #[test]
@@ -197,9 +203,9 @@ mod tests {
         on_registry_global(&mut conn, &message(5, EVT_GLOBAL, &body));
 
         // The global name is the `Display.id` Electron reports.
-        assert!(conn.outputs.contains_key(&77));
+        assert!(crate::linux::wayland::interfaces::core::output_state(&mut conn).outputs.contains_key(&77));
         assert_eq!(
-            conn.globals
+            crate::linux::wayland::interfaces::core::registry(&mut conn).globals
                 .get(&77)
                 .map(|(interface, version)| (interface.as_str(), *version)),
             Some(("wl_output", 4))
@@ -207,8 +213,8 @@ mod tests {
 
         // A withdrawn output cannot be placed on any more.
         on_registry_global_remove(&mut conn, &message(5, EVT_GLOBAL_REMOVE, &word(77)));
-        assert!(!conn.outputs.contains_key(&77));
-        assert!(!conn.globals.contains_key(&77));
+        assert!(!crate::linux::wayland::interfaces::core::output_state(&mut conn).outputs.contains_key(&77));
+        assert!(!crate::linux::wayland::interfaces::core::registry(&mut conn).globals.contains_key(&77));
     }
 
     /// Availability is read from the live connections, so a compositor that
@@ -251,10 +257,10 @@ mod tests {
         on_registry_global(&mut conn, &message(5, EVT_GLOBAL, &body));
 
         assert_eq!(
-            conn.globals.get(&64).map(|(name, _)| name.as_str()),
+            crate::linux::wayland::interfaces::core::registry(&mut conn).globals.get(&64).map(|(name, _)| name.as_str()),
             Some("wl_shm")
         );
-        assert_eq!(conn.layer_shell_global, Some((63, 5)), "unchanged");
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_shell_global, Some((63, 5)), "unchanged");
     }
 
     #[test]
@@ -290,14 +296,14 @@ mod tests {
 
         assert_eq!(conn.ifaces.get(&30), Some(&Iface::ZwlrLayerSurface));
         assert_eq!(conn.ifaces.get(&50), Some(&Iface::ZwlrLayerShell));
-        assert_eq!(conn.layer_shell_id, Some(50));
-        assert_eq!(conn.wl_to_layer.get(&10), Some(&30));
-        assert_eq!(conn.xdg_to_layer.get(&20), Some(&30));
-        assert_eq!(conn.layer_windows.get(&30).map(|w| w.wl_surface), Some(10));
-        assert_eq!(conn.layer_windows.get(&30).map(|w| w.xdg_surface), Some(20));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_shell_id, Some(50));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).wl_to_layer.get(&10), Some(&30));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).xdg_to_layer.get(&20), Some(&30));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.get(&30).map(|w| w.wl_surface), Some(10));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.get(&30).map(|w| w.xdg_surface), Some(20));
         // The role is cached on the surface so a later role object re-applies it.
         assert!(matches!(
-            conn.surface_roles.get(&10),
+            crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.get(&10),
             Some(SurfaceRole::Layer(cached)) if *cached == options()
         ));
     }
@@ -323,7 +329,7 @@ mod tests {
         // The requested display stays on the cached role, so a later surface
         // applies it again.
         assert!(matches!(
-            conn.surface_roles.get(&10),
+            crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.get(&10),
             Some(SurfaceRole::Layer(cached)) if cached.output == Some(77)
         ));
     }
@@ -383,7 +389,7 @@ mod tests {
 
         conn.ifaces.insert(11, Iface::WlSurface);
         conn.ifaces.insert(21, Iface::XdgSurface);
-        conn.xdg_to_wl.insert(21, 11);
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_to_wl.insert(21, 11);
         let second = convert_to_layer_surface(&mut conn, 21, 11, 31, options()).expect("converted");
 
         // No second bind: the shell object the proxy bound is reused.
@@ -396,21 +402,21 @@ mod tests {
     fn conversion_needs_a_global_a_registry_and_a_spare_id() {
         let (_guard, _conn) = fixture();
         let mut conn = connected();
-        conn.layer_shell_global = None;
+        crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_shell_global = None;
         assert!(convert_to_layer_surface(&mut conn, 20, 10, 30, options()).is_none());
-        assert!(conn.layer_windows.is_empty());
+        assert!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.is_empty());
 
         let mut conn = connected();
-        conn.registry_id = None;
+        crate::linux::wayland::interfaces::core::registry(&mut conn).registry_id = None;
         assert!(convert_to_layer_surface(&mut conn, 20, 10, 30, options()).is_none());
 
         let mut conn = connected();
-        conn.stolen_ids.clear();
+        crate::linux::wayland::services::objects::object_state(&mut conn).stolen_ids.clear();
         assert!(convert_to_layer_surface(&mut conn, 20, 10, 30, options()).is_none());
 
         // Nothing was half-applied, so the surface is still undecided.
-        assert!(conn.surface_roles.is_empty());
-        assert!(conn.layer_windows.is_empty());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.is_empty());
+        assert!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.is_empty());
     }
 
     #[test]
@@ -419,13 +425,13 @@ mod tests {
         convert_to_layer_surface(&mut conn, 20, 10, 30, options())
             .expect("the conversion is sendable");
         assert!(matches!(
-            conn.surface_roles.get(&10),
+            crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.get(&10),
             Some(SurfaceRole::Layer(_))
         ));
 
         conn.purge(10);
 
-        assert!(conn.surface_roles.is_empty(), "a new surface starts clean");
-        assert!(conn.layer_windows.is_empty());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.is_empty(), "a new surface starts clean");
+        assert!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.is_empty());
     }
 }

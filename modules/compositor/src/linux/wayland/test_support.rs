@@ -11,7 +11,7 @@ use std::os::fd::RawFd;
 use std::sync::{Mutex, MutexGuard};
 
 use super::codec::{Iface, WlMessage};
-use super::handlers::Action;
+use crate::linux::wayland::dispatch::Action;
 use super::layer_shell::{
     ANCHOR_BOTTOM, ANCHOR_LEFT, ANCHOR_RIGHT, ANCHOR_TOP, LAYER_OVERLAY, LayerShellOptions,
 };
@@ -86,7 +86,7 @@ pub(crate) fn wl_string(text: &str) -> Vec<u8> {
     buf
 }
 
-// ── Message inspection ─────────────────────────────────────────────────────
+// region: Message inspection
 
 /// Decode a complete message's header as `(object_id, opcode, size)`.
 ///
@@ -114,7 +114,8 @@ pub(crate) fn replaced(action: Action) -> Vec<Vec<u8>> {
     }
 }
 
-// ── Shared fixtures ────────────────────────────────────────────────────────
+// endregion
+// region: Shared fixtures
 //
 // The policy map, the popup reservations and the connection registry are all
 // process-global, so every module that touches them has to build the same
@@ -133,13 +134,13 @@ pub(crate) fn options() -> LayerShellOptions {
 /// A connection that has seen a compositor, an xdg_surface and one spare id.
 pub(crate) fn connected() -> WaylandConn {
     let mut conn = WaylandConn::new();
-    conn.registry_id = Some(5);
+    crate::linux::wayland::interfaces::core::registry(&mut conn).registry_id = Some(5);
     conn.ifaces.insert(5, Iface::WlRegistry);
-    conn.layer_shell_global = Some((63, 5));
+    crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_shell_global = Some((63, 5));
     conn.ifaces.insert(10, Iface::WlSurface);
     conn.ifaces.insert(20, Iface::XdgSurface);
-    conn.xdg_to_wl.insert(20, 10);
-    conn.stolen_ids.push(50);
+    crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_to_wl.insert(20, 10);
+    crate::linux::wayland::services::objects::object_state(&mut conn).stolen_ids.push(50);
     conn
 }
 
@@ -233,3 +234,4 @@ mod tests {
         assert_eq!(padded[7], 0, "the padding is zeroed");
     }
 }
+// endregion

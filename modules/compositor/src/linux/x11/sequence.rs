@@ -2,8 +2,8 @@
 //! events so their client-visible sequence stays within the client's own
 //! request counter.
 
-use super::super::codec::*;
-use super::super::state::X11Conn;
+use super::codec::*;
+use super::state::X11Conn;
 
 pub(crate) fn rewrite_seq(
     conn: &X11Conn,
@@ -12,7 +12,7 @@ pub(crate) fn rewrite_seq(
     out: &mut [u8],
     out_start: usize,
 ) {
-    if evt_code == 11 {
+    if evt_code == EVENT_KEYMAP_NOTIFY {
         // KeymapNotify is unsequenced.
         return;
     }

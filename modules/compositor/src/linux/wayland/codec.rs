@@ -2,158 +2,14 @@ use std::mem;
 
 use libc::{AF_UNIX, c_void, sa_family_t, sockaddr, sockaddr_un};
 
-// ── Object interface tags ──────────────────────────────────────────────────
+// region: Object interface tags
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Iface {
-    WlDisplay,
-    WlRegistry,
-    WlCompositor,
-    WlSeat,
-    WlPointer,
-    WlKeyboard,
-    WlTouch,
-    /// A `wl_output` the client bound. Kept so a layer surface can name the
-    /// output the application asked for.
-    WlOutput,
-    WlSurface,
-    XdgWmBase,
-    XdgPositioner,
-    XdgSurface,
-    XdgToplevel,
-    /// A `zwlr_layer_shell_v1` object the proxy bound for itself.
-    ZwlrLayerShell,
-    /// A layer surface the client believes is an `xdg_toplevel`. Requests it
-    /// sends use xdg-toplevel opcodes; events it receives use layer opcodes.
-    ZwlrLayerSurface,
-    /// The client's `zxdg_decoration_manager_v1`.
-    ZxdgDecorationManager,
-    /// A decoration object the compositor never created, because the toplevel
-    /// it names does not exist there.
-    ZxdgToplevelDecoration,
-    /// The client's `xdg_toplevel_icon_manager_v1`.
-    XdgToplevelIconManager,
-    /// An xdg_popup presented to Chromium as if it were an xdg_toplevel.
-    XdgPopupShim,
-}
+// The generated interface tag lives with the interface registry; it is
+// re-exported here so the wire codec and its importers keep one name.
+pub(crate) use super::interfaces::Iface;
 
-// ── Message opcodes ────────────────────────────────────────────────────────
-
-pub(crate) const EVT_DELETE_ID: u16 = 1;
-pub(crate) const REQ_GET_REGISTRY: u16 = 1;
-pub(crate) const REQ_BIND: u16 = 0;
-pub(crate) const REQ_CREATE_SURFACE: u16 = 0;
-pub(crate) const REQ_CREATE_REGION: u16 = 1;
-pub(crate) const REQ_GET_POINTER: u16 = 0;
-pub(crate) const REQ_GET_KEYBOARD: u16 = 1;
-pub(crate) const REQ_GET_TOUCH: u16 = 2;
-pub(crate) const EVT_KEYBOARD_ENTER: u16 = 1;
-pub(crate) const EVT_KEYBOARD_LEAVE: u16 = 2;
-pub(crate) const EVT_ENTER: u16 = 0;
-pub(crate) const EVT_LEAVE: u16 = 1;
-pub(crate) const EVT_BUTTON: u16 = 3;
-pub(crate) const EVT_AXIS: u16 = 4;
-pub(crate) const EVT_MOTION: u16 = 2;
-pub(crate) const BTN_PRESSED: u32 = 1;
-pub(crate) const EVT_TOUCH_DOWN: u16 = 0;
-pub(crate) const WL_TOUCH_RELEASE: u16 = 0;
-pub(crate) const REQ_GET_XDG_SURFACE: u16 = 2;
-pub(crate) const REQ_GET_TOPLEVEL: u16 = 1;
-pub(crate) const REQ_GET_POPUP: u16 = 2;
-pub(crate) const REQ_SET_WINDOW_GEOMETRY: u16 = 3;
-pub(crate) const REQ_ACK_CONFIGURE: u16 = 4;
-pub(crate) const REQ_CREATE_POSITIONER: u16 = 1;
-pub(crate) const REQ_SET_TITLE: u16 = 2;
-pub(crate) const REQ_MOVE: u16 = 5;
-pub(crate) const REQ_SET_INPUT_REGION: u16 = 5;
-pub(crate) const REQ_COMMIT: u16 = 6;
-pub(crate) const WL_POINTER_RELEASE: u16 = 1;
-pub(crate) const WL_SEAT_RELEASE: u16 = 3;
-/// `wl_output.release` (v3): the object is gone as soon as this is sent.
-pub(crate) const WL_OUTPUT_RELEASE: u16 = 0;
-pub(crate) const REQ_DESTROY: u16 = 0;
-pub(crate) const REQ_REGION_DESTROY: u16 = 0;
-pub(crate) const REQ_REGION_ADD: u16 = 1;
-
-// xdg_positioner requests
-pub(crate) const REQ_POSITIONER_SET_SIZE: u16 = 1;
-pub(crate) const REQ_POSITIONER_SET_ANCHOR_RECT: u16 = 2;
-pub(crate) const REQ_POSITIONER_SET_ANCHOR: u16 = 3;
-pub(crate) const REQ_POSITIONER_SET_GRAVITY: u16 = 4;
-pub(crate) const REQ_POSITIONER_SET_CONSTRAINT_ADJUSTMENT: u16 = 5;
-
-// xdg_popup events
-pub(crate) const EVT_POPUP_CONFIGURE: u16 = 0;
-pub(crate) const EVT_POPUP_DONE: u16 = 1;
-
-// wl_registry events
-pub(crate) const EVT_GLOBAL: u16 = 0;
-pub(crate) const EVT_GLOBAL_REMOVE: u16 = 1;
-
-// wl_output events
-/// `wl_output.name` (v4): the compositor's name for the output, e.g. `DP-1`.
-pub(crate) const EVT_OUTPUT_NAME: u16 = 4;
-
-// wl_surface events
-pub(crate) const EVT_SURFACE_ENTER: u16 = 0;
-pub(crate) const EVT_SURFACE_LEAVE: u16 = 1;
-
-// xdg_toplevel events
-pub(crate) const EVT_TOPLEVEL_CONFIGURE: u16 = 0;
-pub(crate) const EVT_TOPLEVEL_CLOSE: u16 = 1;
-
-// zwlr_layer_shell_v1 requests
-pub(crate) const REQ_GET_LAYER_SURFACE: u16 = 0;
-
-// zwlr_layer_surface_v1 requests
-pub(crate) const REQ_LAYER_SET_SIZE: u16 = 0;
-pub(crate) const REQ_LAYER_SET_ANCHOR: u16 = 1;
-pub(crate) const REQ_LAYER_SET_EXCLUSIVE_ZONE: u16 = 2;
-pub(crate) const REQ_LAYER_SET_MARGIN: u16 = 3;
-pub(crate) const REQ_LAYER_SET_KEYBOARD_INTERACTIVITY: u16 = 4;
-pub(crate) const REQ_LAYER_GET_POPUP: u16 = 5;
-pub(crate) const REQ_LAYER_ACK_CONFIGURE: u16 = 6;
-pub(crate) const REQ_LAYER_DESTROY: u16 = 7;
-
-// zwlr_layer_surface_v1 events
-pub(crate) const EVT_LAYER_CONFIGURE: u16 = 0;
-pub(crate) const EVT_LAYER_CLOSED: u16 = 1;
-
-// zxdg_decoration_manager_v1 requests
-pub(crate) const REQ_GET_TOPLEVEL_DECORATION: u16 = 1;
-
-// zxdg_toplevel_decoration_v1 requests and events
-pub(crate) const REQ_DECORATION_DESTROY: u16 = 0;
-pub(crate) const EVT_DECORATION_CONFIGURE: u16 = 0;
-pub(crate) const DECORATION_CLIENT_SIDE: u32 = 1;
-
-// xdg_toplevel_icon_manager_v1 requests
-pub(crate) const REQ_SET_ICON: u16 = 2;
-
-// U+200B (Zero Width Space) and U+200C (Zero Width Non-Joiner)
-pub(crate) const CUSTOM_ID_PREFIX: &str = "\u{200B}\u{200C}";
-// U+200D (Zero Width Joiner) closes the id, so the real title can be anything.
-pub(crate) const CUSTOM_ID_SEPARATOR: char = '\u{200D}';
-
-/// Decorate a title with the managed window id the native layer keys on.
-pub(crate) fn decorate_title(id: &str, title: &str) -> String {
-    format!("{CUSTOM_ID_PREFIX}{id}{CUSTOM_ID_SEPARATOR}{title}")
-}
-
-/// Split a decorated title into its managed window id and the real title.
-///
-/// The application writes `prefix + id + separator + title`; everything from
-/// the separator on is what the compositor is allowed to see.
-pub(crate) fn parse_custom_title(title: &str) -> Option<(&str, &str)> {
-    let rest = title.strip_prefix(CUSTOM_ID_PREFIX)?;
-    let (id, real_title) = rest.split_once(CUSTOM_ID_SEPARATOR)?;
-    if id.is_empty() {
-        return None;
-    }
-    Some((id, real_title))
-}
-
-// ── Wire helpers ──────────────────────────────────────────────────────────
+// endregion
+// region: Wire helpers
 
 #[inline]
 pub(crate) fn parse_header(buf: &[u8]) -> Option<(u32, u16, usize)> {
@@ -211,7 +67,8 @@ pub(crate) fn parse_wl_str(buf: &[u8], offset: usize) -> Option<(&str, usize)> {
     Some((s, next))
 }
 
-// ── Message model ──────────────────────────────────────────────────────────
+// endregion
+// region: Message model
 
 /// A single complete Wayland message (8-byte header + body).
 pub(crate) struct WlMessage {
@@ -291,7 +148,8 @@ pub(crate) fn decode(buf: &[u8]) -> (Vec<WlMessage>, usize) {
     (msgs, off)
 }
 
-// ── Socket detection ──────────────────────────────────────────────────────
+// endregion
+// region: Socket detection
 
 pub(crate) fn is_wayland_socket(addr: *const c_void, addrlen: u32) -> bool {
     if addr.is_null() || (addrlen as usize) < mem::size_of::<sa_family_t>() {
@@ -343,8 +201,11 @@ mod tests {
     use libc::{AF_INET, AF_UNIX, c_char, c_void, sa_family_t, sockaddr_un};
 
     use super::super::test_support::{declared_message, header_bytes, wl_string};
+    use crate::linux::wayland::interfaces::xdg_shell::{
+        decorate_title, parse_custom_title,
+    };
     use super::{
-        WlMessage, decode, is_wayland_socket, parse_custom_title, parse_header, parse_wl_str,
+        WlMessage, decode, is_wayland_socket, parse_header, parse_wl_str,
         rfixed_i32, ru32,
     };
 
@@ -577,13 +438,13 @@ mod tests {
 
     #[test]
     fn a_decorated_title_splits_into_its_id_and_the_real_title() {
-        let decorated = super::decorate_title("17", "Now Playing");
+        let decorated = decorate_title("17", "Now Playing");
         assert_eq!(parse_custom_title(&decorated), Some(("17", "Now Playing")));
     }
 
     #[test]
     fn a_title_that_is_only_an_id_has_an_empty_real_title() {
-        let decorated = super::decorate_title("17", "");
+        let decorated = decorate_title("17", "");
         assert_eq!(parse_custom_title(&decorated), Some(("17", "")));
     }
 
@@ -597,3 +458,4 @@ mod tests {
         assert_eq!(parse_custom_title("\u{200B}\u{200C}17"), None);
     }
 }
+// endregion

@@ -3,12 +3,14 @@
 
 use std::os::fd::RawFd;
 
-use super::super::codec::{
-    EVT_KEYBOARD_ENTER, EVT_KEYBOARD_LEAVE, EVT_OUTPUT_NAME, EVT_POPUP_CONFIGURE, EVT_POPUP_DONE,
-    EVT_TOPLEVEL_CONFIGURE, Iface, REQ_CREATE_POSITIONER, REQ_DESTROY, REQ_GET_POPUP,
-    REQ_POSITIONER_SET_ANCHOR, REQ_POSITIONER_SET_ANCHOR_RECT,
+use super::super::codec::WlMessage;
+use super::super::interfaces::Iface;
+use super::super::interfaces::core::{EVT_KEYBOARD_ENTER, EVT_KEYBOARD_LEAVE, EVT_OUTPUT_NAME};
+use super::super::interfaces::xdg_shell::{
+    EVT_POPUP_CONFIGURE, EVT_POPUP_DONE, EVT_TOPLEVEL_CONFIGURE, REQ_CREATE_POSITIONER,
+    REQ_DESTROY, REQ_GET_POPUP, REQ_POSITIONER_SET_ANCHOR, REQ_POSITIONER_SET_ANCHOR_RECT,
     REQ_POSITIONER_SET_CONSTRAINT_ADJUSTMENT, REQ_POSITIONER_SET_GRAVITY, REQ_POSITIONER_SET_SIZE,
-    REQ_SET_WINDOW_GEOMETRY, WlMessage,
+    REQ_SET_WINDOW_GEOMETRY,
 };
 use super::super::layer_shell::{self, xdg_toplevel_configure};
 use super::super::outputs;
@@ -16,7 +18,37 @@ use super::super::state::{
     LAST_BUTTON, PopupGeometry, PopupPolicy, SurfaceRole, WaylandConn, popup_policy,
     take_popup_policy,
 };
-use super::{Action, Effects};
+use crate::linux::wayland::dispatch::{Action, Effects};
+
+// region: Object service state
+
+use std::collections::{HashMap, HashSet};
+
+use super::super::state::Reservation;
+
+#[derive(Default)]
+pub(crate) struct ObjectState {
+    pub(crate) injected_ids: HashSet<u32>,
+    pub(crate) stolen_ids: Vec<u32>,
+    pub(crate) reservations: HashMap<u32, Reservation>,
+}
+
+#[cfg(test)]
+pub(crate) fn object_state_ref(conn: &WaylandConn) -> &ObjectState {
+    conn.ext_ref().expect("object state initialized")
+}
+
+pub(crate) fn object_state(conn: &mut WaylandConn) -> &mut ObjectState {
+    conn.ext_state()
+}
+
+
+pub(crate) fn init_state(conn: &mut WaylandConn) {
+    conn.ext_state::<ObjectState>();
+}
+
+// endregion
+
 
 // xdg_positioner enums, distinct from layer-shell's anchor bitmask.
 const POSITIONER_TOP_LEFT: i32 = 5;
@@ -30,7 +62,7 @@ const POSITIONER_FLIP_Y: i32 = 8;
 pub(crate) fn on_get_registry(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
     if let Some(new_id) = msg.u32_arg(8) {
         conn.ifaces.insert(new_id, Iface::WlRegistry);
-        conn.registry_id = Some(new_id);
+        crate::linux::wayland::interfaces::core::registry(conn).registry_id = Some(new_id);
     }
     Action::Forward
 }
@@ -38,32 +70,11 @@ pub(crate) fn on_get_registry(conn: &mut WaylandConn, msg: &WlMessage) -> Action
 pub(crate) fn on_bind(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
     if let Some((iface_name, after)) = msg.str_arg(12)
         && let Some(new_id) = msg.u32_arg(after + 4)
+        && let Some(tag) = crate::linux::wayland::interfaces::tag_for_name(iface_name)
     {
-        let global_name = msg.u32_arg(8);
-        let tag = match iface_name {
-            "wl_compositor" => {
-                conn.compositor_id = Some(new_id);
-                Some(Iface::WlCompositor)
-            }
-            "wl_seat" => Some(Iface::WlSeat),
-            // The object is what a layer surface is created on; the global
-            // name is the `Display.id` the application named it by.
-            "wl_output" => {
-                if let Some(global_name) = global_name {
-                    outputs::bound(conn, global_name, new_id);
-                }
-                Some(Iface::WlOutput)
-            }
-            "zxdg_decoration_manager_v1" => Some(Iface::ZxdgDecorationManager),
-            "xdg_toplevel_icon_manager_v1" => Some(Iface::XdgToplevelIconManager),
-            "xdg_wm_base" => {
-                conn.xdg_wm_base_id = Some(new_id);
-                Some(Iface::XdgWmBase)
-            }
-            _ => None,
-        };
-        if let Some(tag) = tag {
-            conn.ifaces.insert(new_id, tag);
+        conn.ifaces.insert(new_id, tag);
+        if let Some(handler) = crate::linux::wayland::interfaces::handler(tag) {
+            handler.on_bind(conn, msg, new_id);
         }
     }
     Action::Forward
@@ -79,7 +90,7 @@ pub(crate) fn on_create_surface(conn: &mut WaylandConn, msg: &WlMessage) -> Acti
 pub(crate) fn on_get_pointer(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
     if let Some(new_id) = msg.u32_arg(8) {
         conn.ifaces.insert(new_id, Iface::WlPointer);
-        conn.pointer_seat.insert(new_id, msg.object_id);
+        crate::linux::wayland::interfaces::core::input(conn).pointer_seat.insert(new_id, msg.object_id);
     }
     Action::Forward
 }
@@ -95,11 +106,11 @@ pub(crate) fn on_keyboard_event(conn: &mut WaylandConn, msg: &WlMessage) -> Acti
     match msg.opcode {
         EVT_KEYBOARD_ENTER => {
             if let Some(surface) = msg.u32_arg(12) {
-                conn.keyboard_focus.insert(msg.object_id, surface);
+                crate::linux::wayland::interfaces::core::input(conn).keyboard_focus.insert(msg.object_id, surface);
             }
         }
         EVT_KEYBOARD_LEAVE => {
-            conn.keyboard_focus.remove(&msg.object_id);
+            crate::linux::wayland::interfaces::core::input(conn).keyboard_focus.remove(&msg.object_id);
         }
         _ => {}
     }
@@ -109,7 +120,7 @@ pub(crate) fn on_keyboard_event(conn: &mut WaylandConn, msg: &WlMessage) -> Acti
 pub(crate) fn on_get_touch(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
     if let Some(new_id) = msg.u32_arg(8) {
         conn.ifaces.insert(new_id, Iface::WlTouch);
-        conn.touch_seat.insert(new_id, msg.object_id);
+        crate::linux::wayland::interfaces::core::input(conn).touch_seat.insert(new_id, msg.object_id);
     }
     Action::Forward
 }
@@ -117,7 +128,7 @@ pub(crate) fn on_get_touch(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
 pub(crate) fn on_get_xdg_surface(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
     if let (Some(xdg_id), Some(wl_id)) = (msg.u32_arg(8), msg.u32_arg(12)) {
         conn.ifaces.insert(xdg_id, Iface::XdgSurface);
-        conn.xdg_to_wl.insert(xdg_id, wl_id);
+        crate::linux::wayland::interfaces::xdg_shell::state(conn).xdg_to_wl.insert(xdg_id, wl_id);
     }
     Action::Forward
 }
@@ -151,13 +162,13 @@ pub(crate) fn on_get_toplevel(
         }
 
         conn.ifaces.insert(top_id, Iface::XdgToplevel);
-        conn.top_to_xdg.insert(top_id, msg.object_id);
-        if let Some(wl_id) = conn.xdg_to_wl.get(&msg.object_id).copied() {
-            conn.wl_to_top.insert(wl_id, top_id);
+        crate::linux::wayland::interfaces::xdg_shell::state(conn).top_to_xdg.insert(top_id, msg.object_id);
+        if let Some(wl_id) = crate::linux::wayland::interfaces::xdg_shell::state(conn).xdg_to_wl.get(&msg.object_id).copied() {
+            crate::linux::wayland::interfaces::xdg_shell::state(conn).wl_to_top.insert(wl_id, top_id);
             // The surface is a toplevel for good: a compositor never releases
             // the role, so it can never become a layer surface. Keep any
             // refusal already reported for it.
-            conn.surface_roles
+            crate::linux::wayland::services::role::role_state(conn).surface_roles
                 .entry(wl_id)
                 .or_insert(SurfaceRole::Toplevel { reported: false });
         }
@@ -174,18 +185,17 @@ fn build_popup_role(
     top_id: u32,
     policy: &PopupPolicy,
 ) -> Option<Vec<u8>> {
-    let wm_base_id = conn.xdg_wm_base_id?;
+    let wm_base_id = crate::linux::wayland::interfaces::xdg_shell::state(conn).xdg_wm_base_id?;
     // The parent has to be on this connection.
-    let parent_wl_surface = conn
-        .surface_ids
+    let parent_wl_surface = crate::linux::wayland::interfaces::core::surfaces(conn).surface_ids
         .iter()
         .find_map(|(surface, id)| (id == &policy.parent_window_id).then_some(*surface))?;
     // A layer surface cannot be an xdg_popup's *xdg* parent, but it can be the
     // popup's layer parent: create the popup with a null xdg parent and then
     // hand it to `zwlr_layer_surface_v1.get_popup`.
-    let parent_layer_id = match conn.surface_roles.get(&parent_wl_surface) {
+    let parent_layer_id = match crate::linux::wayland::services::role::role_state(conn).surface_roles.get(&parent_wl_surface) {
         Some(SurfaceRole::Layer(_)) => Some(
-            conn.wl_to_layer
+            crate::linux::wayland::interfaces::layer_shell::state(conn).wl_to_layer
                 .get(&parent_wl_surface)
                 .copied()
                 .filter(|id| conn.ifaces.get(id) == Some(&Iface::ZwlrLayerSurface))?,
@@ -194,8 +204,7 @@ fn build_popup_role(
     };
     let parent_xdg_surface_id = match parent_layer_id {
         Some(_) => 0,
-        None => conn
-            .xdg_to_wl
+        None => crate::linux::wayland::interfaces::xdg_shell::state(conn).xdg_to_wl
             .iter()
             .find_map(|(xdg, wl)| (*wl == parent_wl_surface).then_some(*xdg))?,
     };
@@ -292,20 +301,20 @@ fn build_popup_role(
                 geometry.height,
             ],
         );
-        conn.popup_geometries.insert(xdg_surface_id, geometry);
+        crate::linux::wayland::interfaces::xdg_shell::state(conn).popup_geometries.insert(xdg_surface_id, geometry);
     }
 
     conn.ifaces.insert(positioner_id, Iface::XdgPositioner);
     conn.ifaces.insert(top_id, Iface::XdgPopupShim);
-    conn.top_to_xdg.insert(top_id, xdg_surface_id);
-    if let Some(wl_id) = conn.xdg_to_wl.get(&xdg_surface_id).copied() {
-        conn.wl_to_top.insert(wl_id, top_id);
+    crate::linux::wayland::interfaces::xdg_shell::state(conn).top_to_xdg.insert(top_id, xdg_surface_id);
+    if let Some(wl_id) = crate::linux::wayland::interfaces::xdg_shell::state(conn).xdg_to_wl.get(&xdg_surface_id).copied() {
+        crate::linux::wayland::interfaces::xdg_shell::state(conn).wl_to_top.insert(wl_id, top_id);
     }
     Some(replacement)
 }
 
 pub(crate) fn on_popup_geometry(conn: &WaylandConn, msg: &WlMessage) -> Action {
-    let Some(geometry) = conn.popup_geometries.get(&msg.object_id) else {
+    let Some(geometry) = crate::linux::wayland::interfaces::xdg_shell::state_ref(conn).popup_geometries.get(&msg.object_id) else {
         return Action::Forward;
     };
     let mut replacement = Vec::new();
@@ -328,21 +337,22 @@ pub(crate) fn on_toplevel_configure(conn: &mut WaylandConn, msg: &WlMessage) -> 
     if msg.opcode != EVT_TOPLEVEL_CONFIGURE {
         return Action::Forward;
     }
-    let Some(wl_surface) = conn
-        .top_to_xdg
-        .get(&msg.object_id)
-        .and_then(|xdg| conn.xdg_to_wl.get(xdg))
-        .copied()
-    else {
+    let Some(wl_surface) = ({
+        let xdg = crate::linux::wayland::interfaces::xdg_shell::state_ref(conn);
+        xdg.top_to_xdg
+            .get(&msg.object_id)
+            .and_then(|id| xdg.xdg_to_wl.get(id))
+            .copied()
+    }) else {
         return Action::Forward;
     };
     let activated = msg
         .u32_array_arg(16)
         .is_some_and(|states| states.contains(&4));
     if activated {
-        conn.activated_surfaces.insert(wl_surface);
+        crate::linux::wayland::interfaces::xdg_shell::state(conn).activated_surfaces.insert(wl_surface);
     } else {
-        conn.activated_surfaces.remove(&wl_surface);
+        crate::linux::wayland::interfaces::xdg_shell::state(conn).activated_surfaces.remove(&wl_surface);
     }
     Action::Forward
 }
@@ -355,16 +365,18 @@ pub(crate) fn on_popup_event(conn: &mut WaylandConn, msg: &WlMessage) -> Action 
             let (Some(width), Some(height)) = (msg.u32_arg(16), msg.u32_arg(20)) else {
                 return Action::Suppress;
             };
-            let inset = conn
-                .top_to_xdg
-                .get(&msg.object_id)
-                .and_then(|xdg| conn.popup_geometries.get_mut(xdg))
-                .map(|geometry| {
-                    geometry.width = width as i32;
-                    geometry.height = height as i32;
-                    geometry.inset
-                })
-                .unwrap_or(0);
+            let inset = {
+                let xdg = crate::linux::wayland::interfaces::xdg_shell::state(conn);
+                xdg.top_to_xdg
+                    .get(&msg.object_id)
+                    .and_then(|id| xdg.popup_geometries.get_mut(id))
+                    .map(|geometry| {
+                        geometry.width = width as i32;
+                        geometry.height = height as i32;
+                        geometry.inset
+                    })
+                    .unwrap_or(0)
+            };
             Action::Replace(vec![xdg_toplevel_configure(
                 msg.object_id,
                 width as i32 + inset * 2,
@@ -426,7 +438,7 @@ pub(crate) fn on_touch_release(conn: &mut WaylandConn, msg: &WlMessage) -> Actio
 pub(crate) fn on_delete_id(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
     if let Some(dead) = msg.u32_arg(8) {
         // If it's one of our injected IDs, we're done with it — recycle it.
-        if conn.injected_ids.remove(&dead) {
+        if crate::linux::wayland::services::objects::object_state(conn).injected_ids.remove(&dead) {
             // Unless the client still owns a shadow object under this id (a
             // decoration whose compositor-side resource was a throwaway): its
             // requests must keep being intercepted, and the id must not be
@@ -438,12 +450,12 @@ pub(crate) fn on_delete_id(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
             // compositor was never allowed to create, and this is the callback
             // that reserved it being consumed. The id is the client's, never
             // ours — recycling it would hand the same id to both sides at once.
-            if let Some(reservation) = conn.reservations.get_mut(&dead) {
+            if let Some(reservation) = crate::linux::wayland::services::objects::object_state(conn).reservations.get_mut(&dead) {
                 reservation.callback_done = true;
                 if reservation.client_done {
                     // The client is already done with its object, so this answer
                     // is exactly the release it is waiting for.
-                    conn.reservations.remove(&dead);
+                    crate::linux::wayland::services::objects::object_state(conn).reservations.remove(&dead);
                     return Action::Forward;
                 }
                 // The client is still using it. The events of the callback are
@@ -452,7 +464,7 @@ pub(crate) fn on_delete_id(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
                 return Action::Suppress;
             }
             conn.purge(dead);
-            conn.stolen_ids.push(dead);
+            crate::linux::wayland::services::objects::object_state(conn).stolen_ids.push(dead);
             return Action::Suppress;
         }
 
@@ -462,12 +474,12 @@ pub(crate) fn on_delete_id(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
         // Reserve a small pool of compositor-confirmed client IDs for injected
         // region/positioner objects. Arbitrary fresh IDs are not accepted by
         // every Wayland compositor.
-        if conn.stolen_ids.contains(&dead) {
+        if crate::linux::wayland::services::objects::object_state(conn).stolen_ids.contains(&dead) {
             // Keep reserved IDs hidden from the client without recycling twice.
             return Action::Suppress;
         }
-        if conn.stolen_ids.len() < 32 {
-            conn.stolen_ids.push(dead);
+        if crate::linux::wayland::services::objects::object_state(conn).stolen_ids.len() < 32 {
+            crate::linux::wayland::services::objects::object_state(conn).stolen_ids.push(dead);
             return Action::Suppress;
         }
     }
@@ -489,18 +501,18 @@ mod deleted_id_tests {
         let deleted = message(1, 1, &42_u32.to_ne_bytes());
         assert!(matches!(recycle(&mut conn, &deleted), Action::Suppress));
         assert!(matches!(recycle(&mut conn, &deleted), Action::Suppress));
-        assert_eq!(conn.stolen_ids, vec![42]);
+        assert_eq!(crate::linux::wayland::services::objects::object_state(&mut conn).stolen_ids, vec![42]);
     }
 
     #[test]
     fn a_full_pool_still_suppresses_duplicates_but_forwards_new_ids() {
         let mut conn = WaylandConn::new();
-        conn.stolen_ids = (10..42).collect();
+        crate::linux::wayland::services::objects::object_state(&mut conn).stolen_ids = (10..42).collect();
         let duplicate = message(1, 1, &10_u32.to_ne_bytes());
         assert!(matches!(recycle(&mut conn, &duplicate), Action::Suppress));
         let new_id = message(1, 1, &42_u32.to_ne_bytes());
         assert!(matches!(recycle(&mut conn, &new_id), Action::Forward));
-        assert_eq!(conn.stolen_ids.len(), 32);
+        assert_eq!(crate::linux::wayland::services::objects::object_state(&mut conn).stolen_ids.len(), 32);
     }
 }
 
@@ -512,7 +524,9 @@ mod popup_shadow_tests {
     #[test]
     fn a_layer_parent_uses_the_layer_get_popup_request() {
         use super::super::super::{
-            codec::{REQ_GET_TOPLEVEL, REQ_LAYER_GET_POPUP, decode},
+            codec::decode,
+            interfaces::layer_shell::REQ_LAYER_GET_POPUP,
+            interfaces::xdg_shell::REQ_GET_TOPLEVEL,
             state::{self, LayerWindow, SurfaceRole},
             test_support::{options, request},
         };
@@ -530,20 +544,20 @@ mod popup_shadow_tests {
         );
 
         let mut conn = WaylandConn::new();
-        conn.xdg_wm_base_id = Some(2);
-        conn.surface_ids.insert(10, "layer-parent".into());
-        conn.layer_windows.insert(
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_wm_base_id = Some(2);
+        crate::linux::wayland::interfaces::core::surfaces(&mut conn).surface_ids.insert(10, "layer-parent".into());
+        crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.insert(
             30,
             LayerWindow {
                 wl_surface: 10,
                 xdg_surface: 9,
             },
         );
-        conn.wl_to_layer.insert(10, 30);
+        crate::linux::wayland::interfaces::layer_shell::state(&mut conn).wl_to_layer.insert(10, 30);
         conn.ifaces.insert(30, Iface::ZwlrLayerSurface);
-        conn.surface_roles.insert(10, SurfaceRole::Layer(options()));
-        conn.xdg_to_wl.insert(40, 11);
-        conn.stolen_ids.push(900);
+        crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.insert(10, SurfaceRole::Layer(options()));
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_to_wl.insert(40, 11);
+        crate::linux::wayland::services::objects::object_state(&mut conn).stolen_ids.push(900);
 
         let msg = WlMessage::new(
             40,
@@ -572,7 +586,8 @@ mod popup_shadow_tests {
     #[test]
     fn positioner_uses_content_size_and_preserves_the_anchor() {
         use super::super::super::{
-            codec::{REQ_GET_TOPLEVEL, decode},
+            codec::decode,
+            interfaces::xdg_shell::REQ_GET_TOPLEVEL,
             state,
         };
         state::init_state();
@@ -588,11 +603,11 @@ mod popup_shadow_tests {
             Some((70, 80)),
         );
         let mut conn = WaylandConn::new();
-        conn.xdg_wm_base_id = Some(2);
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_wm_base_id = Some(2);
         // The parent the policy names has to be resolvable on this connection.
-        conn.surface_ids.insert(20, "shadow-parent".into());
-        conn.xdg_to_wl.insert(19, 20);
-        conn.stolen_ids.push(900);
+        crate::linux::wayland::interfaces::core::surfaces(&mut conn).surface_ids.insert(20, "shadow-parent".into());
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_to_wl.insert(19, 20);
+        crate::linux::wayland::services::objects::object_state(&mut conn).stolen_ids.push(900);
         let msg = WlMessage::new(
             40,
             REQ_GET_TOPLEVEL,
@@ -628,9 +643,9 @@ mod popup_shadow_tests {
         conn.ifaces.insert(40, Iface::XdgSurface);
         conn.ifaces.insert(50, Iface::XdgPopupShim);
         conn.ifaces.insert(10, Iface::WlSurface);
-        conn.xdg_to_wl.insert(40, 10);
-        conn.top_to_xdg.insert(50, 40);
-        conn.popup_geometries.insert(
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_to_wl.insert(40, 10);
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).top_to_xdg.insert(50, 40);
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).popup_geometries.insert(
             40,
             PopupGeometry {
                 inset: 24,
@@ -667,10 +682,10 @@ mod popup_shadow_tests {
         for id in [10, 40, 50] {
             let mut conn = padded_connection();
             conn.purge(id);
-            assert!(conn.popup_geometries.is_empty(), "object {id}");
+            assert!(crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).popup_geometries.is_empty(), "object {id}");
         }
         let mut conn = padded_connection();
         conn.reset_tracking();
-        assert!(conn.popup_geometries.is_empty());
+        assert!(crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).popup_geometries.is_empty());
     }
 }

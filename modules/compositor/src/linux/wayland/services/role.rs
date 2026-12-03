@@ -21,15 +21,47 @@
 
 use std::os::fd::RawFd;
 
-use super::super::codec::{
-    Iface, REQ_COMMIT, REQ_DESTROY, REQ_GET_TOPLEVEL, REQ_GET_TOPLEVEL_DECORATION,
-    REQ_GET_XDG_SURFACE, REQ_SET_ICON, REQ_SET_TITLE, WlMessage, parse_custom_title,
+use super::super::codec::WlMessage;
+use super::super::interfaces::Iface;
+use super::super::interfaces::core::REQ_COMMIT;
+use super::super::interfaces::decoration::REQ_GET_TOPLEVEL_DECORATION;
+use super::super::interfaces::toplevel_icon::REQ_SET_ICON;
+use super::super::interfaces::xdg_shell::{
+    REQ_DESTROY, REQ_GET_TOPLEVEL, REQ_GET_XDG_SURFACE, REQ_SET_TITLE, parse_custom_title,
 };
 use super::super::layer_shell;
 use super::super::state::{
     Reservation, SurfaceRole, WaylandConn, layer_policy, role_decision_needed,
 };
-use super::{Action, Effects, conversion, dispatch_request_inner, objects};
+use crate::linux::wayland::dispatch::{Action, Effects, dispatch_request_inner};
+use super::{conversion, objects};
+
+// region: Role service state
+
+use std::collections::HashMap;
+
+#[derive(Default)]
+pub(crate) struct RoleState {
+    pub(crate) surface_roles: HashMap<u32, SurfaceRole>,
+    pub(crate) pending_role: Option<PendingRole>,
+    pub(crate) pending_xdg_surface: Option<PendingXdgSurface>,
+    pub(crate) pending_to_client: Vec<Vec<u8>>,
+}
+
+pub(crate) fn role_state(conn: &mut WaylandConn) -> &mut RoleState {
+    conn.ext_state()
+}
+
+pub(crate) fn role_state_ref(conn: &WaylandConn) -> &RoleState {
+    conn.ext_ref().expect("role state initialized")
+}
+
+pub(crate) fn init_state(conn: &mut WaylandConn) {
+    conn.ext_state::<RoleState>();
+}
+
+// endregion
+
 
 /// Most messages one transaction may sweep before it is decided anyway.
 const MAX_SWEPT_ROLE_REQUESTS: usize = 32;
@@ -109,7 +141,7 @@ pub(crate) fn dispatch(
     // means this is not the block shape the hold assumes, so the creation is
     // released rather than left dangling: the window simply keeps an ordinary
     // role instead of becoming an unconvertible one.
-    if let Some(parked) = conn.pending_xdg_surface.take() {
+    if let Some(parked) = crate::linux::wayland::services::role::role_state(conn).pending_xdg_surface.take() {
         if msg.object_id == parked.xdg_surface && msg.opcode == REQ_GET_TOPLEVEL {
             return begin_role(fd, conn, msg, fx, Some(parked.msg));
         }
@@ -120,7 +152,7 @@ pub(crate) fn dispatch(
         // to convert it and kill the connection.
         let mut out = Vec::new();
         if matches!(
-            conn.surface_roles.get(&parked.wl_surface),
+            crate::linux::wayland::services::role::role_state(conn).surface_roles.get(&parked.wl_surface),
             Some(SurfaceRole::Layer(_))
         ) {
             // This surface has been a layer surface, and the role sticks to the
@@ -136,7 +168,7 @@ pub(crate) fn dispatch(
             // there (wlroots) the surface can never take the layer role
             // afterwards. Record that, or the decision at the title would still
             // try to convert it and kill the connection.
-            conn.surface_roles
+            crate::linux::wayland::services::role::role_state(conn).surface_roles
                 .insert(parked.wl_surface, SurfaceRole::Toplevel { reported: false });
             out.push(parked.msg.raw().to_vec());
         }
@@ -144,7 +176,7 @@ pub(crate) fn dispatch(
         return Action::Replace(out);
     }
 
-    if conn.pending_role.is_some() {
+    if crate::linux::wayland::services::role::role_state(conn).pending_role.is_some() {
         return continue_role(fd, conn, msg, fx);
     }
     if conn.ifaces.get(&msg.object_id) == Some(&Iface::XdgWmBase)
@@ -174,7 +206,7 @@ fn hold_xdg_surface(
     }
     // The mapping the role decision needs, recorded exactly as forwarding does.
     let _ = objects::on_get_xdg_surface(conn, msg);
-    conn.pending_xdg_surface = Some(PendingXdgSurface {
+    crate::linux::wayland::services::role::role_state(conn).pending_xdg_surface = Some(PendingXdgSurface {
         xdg_surface,
         wl_surface,
         msg: WlMessage::new(msg.object_id, msg.opcode, msg.raw().to_vec()),
@@ -191,7 +223,7 @@ fn hold_xdg_surface(
 fn role_may_still_change(conn: &WaylandConn, fd: RawFd, wl_surface: u32) -> bool {
     role_decision_needed(fd)
         || matches!(
-            conn.surface_roles.get(&wl_surface),
+            crate::linux::wayland::services::role::role_state_ref(conn).surface_roles.get(&wl_surface),
             Some(SurfaceRole::Layer(_))
         )
 }
@@ -206,8 +238,8 @@ fn role_may_still_change(conn: &WaylandConn, fd: RawFd, wl_surface: u32) -> bool
 /// compositor long before the client is done with it.
 fn reserve_id(conn: &mut WaylandConn, out: &mut Vec<Vec<u8>>, id: u32) {
     out.push(layer_shell::sync_callback(id));
-    conn.injected_ids.insert(id);
-    conn.reservations.insert(id, Reservation::default());
+    crate::linux::wayland::services::objects::object_state(conn).injected_ids.insert(id);
+    crate::linux::wayland::services::objects::object_state(conn).reservations.insert(id, Reservation::default());
 }
 
 /// Emit a held `get_xdg_surface` in front of whatever `action` produced.
@@ -235,7 +267,7 @@ fn begin_role(
     xdg_surface_msg: Option<WlMessage>,
 ) -> Action {
     let xdg_surface = msg.object_id;
-    let Some(wl_surface) = conn.xdg_to_wl.get(&xdg_surface).copied() else {
+    let Some(wl_surface) = crate::linux::wayland::interfaces::xdg_shell::state(conn).xdg_to_wl.get(&xdg_surface).copied() else {
         return release_then(
             xdg_surface_msg,
             msg,
@@ -249,7 +281,7 @@ fn begin_role(
             dispatch_request_inner(fd, conn, msg, fx),
         );
     };
-    if conn.surface_roles.contains_key(&wl_surface) {
+    if crate::linux::wayland::services::role::role_state(conn).surface_roles.contains_key(&wl_surface) {
         // The role is settled for this surface: re-apply it without waiting for
         // the title again.
         let pending = PendingRole::new(xdg_surface, wl_surface, toplevel, msg, xdg_surface_msg);
@@ -262,7 +294,7 @@ fn begin_role(
             dispatch_request_inner(fd, conn, msg, fx),
         );
     }
-    conn.pending_role = Some(PendingRole::new(
+    crate::linux::wayland::services::role::role_state(conn).pending_role = Some(PendingRole::new(
         xdg_surface,
         wl_surface,
         toplevel,
@@ -275,7 +307,7 @@ fn begin_role(
 /// Sweep one message while a role transaction is open, and decide it when
 /// something makes the identity irrelevant or the block has to end.
 fn continue_role(fd: RawFd, conn: &mut WaylandConn, msg: &WlMessage, fx: &mut Effects) -> Action {
-    let Some(mut pending) = conn.pending_role.take() else {
+    let Some(mut pending) = crate::linux::wayland::services::role::role_state(conn).pending_role.take() else {
         return dispatch_request_inner(fd, conn, msg, fx);
     };
 
@@ -314,7 +346,7 @@ fn continue_role(fd: RawFd, conn: &mut WaylandConn, msg: &WlMessage, fx: &mut Ef
             || abandons_role
             || pending.swept.len() >= MAX_SWEPT_ROLE_REQUESTS;
         if !decided {
-            conn.pending_role = Some(pending);
+            crate::linux::wayland::services::role::role_state(conn).pending_role = Some(pending);
             return Action::Suppress;
         }
 
@@ -371,8 +403,8 @@ fn flush_role(
     let resolved = pending
         .marker
         .clone()
-        .or_else(|| conn.surface_ids.get(&pending.wl_surface).cloned());
-    let cached = conn.surface_roles.get(&pending.wl_surface).cloned();
+        .or_else(|| crate::linux::wayland::interfaces::core::surfaces(conn).surface_ids.get(&pending.wl_surface).cloned());
+    let cached = crate::linux::wayland::services::role::role_state(conn).surface_roles.get(&pending.wl_surface).cloned();
     let policy = resolved.as_deref().and_then(layer_policy);
 
     // A surface that is already an ordinary toplevel can never take the layer
@@ -382,7 +414,7 @@ fn flush_role(
     let refused = matches!(cached, Some(SurfaceRole::Toplevel { .. })) && policy.is_some();
     if refused
         && let Some(SurfaceRole::Toplevel { reported }) =
-            conn.surface_roles.get_mut(&pending.wl_surface)
+            crate::linux::wayland::services::role::role_state(conn).surface_roles.get_mut(&pending.wl_surface)
         && !*reported
     {
         *reported = true;
@@ -391,7 +423,7 @@ fn flush_role(
         );
         fx.layer_shell_refused = resolved
             .clone()
-            .or_else(|| conn.surface_ids.get(&pending.wl_surface).cloned());
+            .or_else(|| crate::linux::wayland::interfaces::core::surfaces(conn).surface_ids.get(&pending.wl_surface).cloned());
     }
 
     let layer_options = match cached {
@@ -400,7 +432,7 @@ fn flush_role(
         None if !refused => policy,
         None => None,
     };
-    let had_cached_role = conn.surface_roles.contains_key(&pending.wl_surface);
+    let had_cached_role = crate::linux::wayland::services::role::role_state(conn).surface_roles.contains_key(&pending.wl_surface);
 
     let mut out = Vec::new();
     let mut converted = false;
@@ -486,11 +518,18 @@ mod tests {
     use std::sync::MutexGuard;
 
     use super::super::super::{
-        codec::{
-            DECORATION_CLIENT_SIDE, EVT_DECORATION_CONFIGURE, EVT_DELETE_ID, EVT_LAYER_CONFIGURE,
-            REQ_ACK_CONFIGURE, REQ_BIND, REQ_COMMIT, REQ_DESTROY, REQ_GET_LAYER_SURFACE,
-            REQ_GET_TOPLEVEL, REQ_GET_TOPLEVEL_DECORATION, REQ_GET_XDG_SURFACE,
-            REQ_LAYER_ACK_CONFIGURE, REQ_LAYER_DESTROY, REQ_SET_ICON, REQ_SET_TITLE,
+        interfaces::core::{
+            EVT_DELETE_ID, REQ_BIND, REQ_COMMIT,
+        },
+        interfaces::decoration::{
+            DECORATION_CLIENT_SIDE, EVT_DECORATION_CONFIGURE, REQ_GET_TOPLEVEL_DECORATION,
+        },
+        interfaces::layer_shell::{
+            EVT_LAYER_CONFIGURE, REQ_GET_LAYER_SURFACE, REQ_LAYER_ACK_CONFIGURE, REQ_LAYER_DESTROY,
+        },
+        interfaces::toplevel_icon::REQ_SET_ICON,
+        interfaces::xdg_shell::{
+            REQ_ACK_CONFIGURE, REQ_DESTROY, REQ_GET_TOPLEVEL, REQ_GET_XDG_SURFACE, REQ_SET_TITLE,
             decorate_title,
         },
         state::{self, SurfaceRole},
@@ -519,20 +558,20 @@ mod tests {
             Some((4, 5)),
         );
         let mut conn = WaylandConn::new();
-        conn.xdg_wm_base_id = Some(2);
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_wm_base_id = Some(2);
         conn.ifaces.insert(40, Iface::XdgSurface);
         conn.ifaces.insert(41, Iface::XdgSurface);
         conn.ifaces.insert(10, Iface::WlSurface);
-        conn.xdg_to_wl.insert(40, 10);
-        conn.xdg_to_wl.insert(41, 11);
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_to_wl.insert(40, 10);
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_to_wl.insert(41, 11);
         // The parent the popup names, on a surface of its own so it does not
         // disturb the surfaces the role cases use.
-        conn.surface_ids.insert(99, "menu-parent".to_string());
-        conn.xdg_to_wl.insert(98, 99);
-        conn.registry_id = Some(5);
+        crate::linux::wayland::interfaces::core::surfaces(&mut conn).surface_ids.insert(99, "menu-parent".to_string());
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_to_wl.insert(98, 99);
+        crate::linux::wayland::interfaces::core::registry(&mut conn).registry_id = Some(5);
         conn.ifaces.insert(5, Iface::WlRegistry);
-        conn.layer_shell_global = Some((63, 5));
-        conn.stolen_ids.push(60);
+        crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_shell_global = Some((63, 5));
+        crate::linux::wayland::services::objects::object_state(&mut conn).stolen_ids.push(60);
         (guard, conn)
     }
 
@@ -569,11 +608,11 @@ mod tests {
         let (out, _fx) = dispatch_and_collect(fd, &mut conn, &role);
 
         assert_eq!(out, vec![role.raw().to_vec()]);
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
         assert_eq!(conn.ifaces.get(&50), Some(&Iface::XdgToplevel));
-        assert_eq!(conn.wl_to_top.get(&10), Some(&50));
+        assert_eq!(crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).wl_to_top.get(&10), Some(&50));
         assert!(matches!(
-            conn.surface_roles.get(&10),
+            crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.get(&10),
             Some(SurfaceRole::Toplevel { .. })
         ));
     }
@@ -587,7 +626,7 @@ mod tests {
         let out = send(fd, &mut conn, &commit);
         assert_eq!(out[0], message(40, REQ_GET_TOPLEVEL, &word(50)).raw());
         assert_eq!(out[1], commit.raw());
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
         assert_eq!(conn.ifaces.get(&50), Some(&Iface::XdgToplevel));
         state::clear_runtime_state_for_fd(fd);
     }
@@ -597,7 +636,7 @@ mod tests {
         let fd = 94_002;
         let (_guard, mut conn) = reserved(fd);
         assert!(send(fd, &mut conn, &message(40, REQ_GET_TOPLEVEL, &word(50))).is_empty());
-        assert!(conn.pending_role.is_some());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_some());
 
         let foreign = message(77, 1, &word(1));
         let out = send(fd, &mut conn, &foreign);
@@ -608,7 +647,7 @@ mod tests {
         // proxy does not forward.
         assert_eq!(out[0], message(40, REQ_GET_TOPLEVEL, &word(50)).raw());
         assert_eq!(out[1], foreign.raw());
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
         assert_eq!(conn.ifaces.get(&50), Some(&Iface::XdgToplevel));
         state::clear_runtime_state_for_fd(fd);
     }
@@ -628,7 +667,7 @@ mod tests {
 
         assert_eq!(out[0], role.raw(), "the role reaches the compositor first");
         assert_eq!(out[1], sync.raw(), "then the construction behind it");
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
         state::clear_runtime_state_for_fd(fd);
     }
 
@@ -647,7 +686,7 @@ mod tests {
         assert_eq!(out[0], role.raw());
         assert_eq!(out[1], destroy_toplevel.raw());
         assert!(
-            conn.pending_role.is_none(),
+            crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none(),
             "a window cancelled before its title releases the transaction"
         );
         state::clear_runtime_state_for_fd(fd);
@@ -665,7 +704,7 @@ mod tests {
 
         assert_eq!(out[0], role.raw());
         assert_eq!(out[1], destroy_surface.raw());
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
         state::clear_runtime_state_for_fd(fd);
     }
 
@@ -675,12 +714,12 @@ mod tests {
         let (_guard, mut conn) = reserved(fd);
         assert!(send(fd, &mut conn, &message(40, REQ_GET_TOPLEVEL, &word(50))).is_empty());
         assert!(
-            conn.pending_role.is_some(),
+            crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_some(),
             "the role waits for its window identity"
         );
         // The decided role supplies the options; seeding it here keeps this
         // test off the process-global policy map so it cannot race other tests.
-        conn.surface_roles.insert(10, SurfaceRole::Layer(options()));
+        crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.insert(10, SurfaceRole::Layer(options()));
 
         let title = message(
             50,
@@ -702,18 +741,18 @@ mod tests {
         // client still owns stays real.
         assert_eq!(conn.ifaces.get(&50), Some(&Iface::ZwlrLayerSurface));
         assert_eq!(conn.ifaces.get(&40), Some(&Iface::XdgSurface));
-        assert_eq!(conn.xdg_to_layer.get(&40), Some(&50));
-        assert_eq!(conn.wl_to_layer.get(&10), Some(&50));
-        assert_eq!(conn.layer_windows.get(&50).map(|w| w.wl_surface), Some(10));
-        assert_eq!(conn.layer_windows.get(&50).map(|w| w.xdg_surface), Some(40));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).xdg_to_layer.get(&40), Some(&50));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).wl_to_layer.get(&10), Some(&50));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.get(&50).map(|w| w.wl_surface), Some(10));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.get(&50).map(|w| w.xdg_surface), Some(40));
         assert!(matches!(
-            conn.surface_roles.get(&10),
+            crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.get(&10),
             Some(SurfaceRole::Layer(cached)) if *cached == options()
         ));
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
         // The swallowed title still named the surface for later lookups.
         assert_eq!(
-            conn.surface_ids.get(&10).map(String::as_str),
+            crate::linux::wayland::interfaces::core::surfaces(&mut conn).surface_ids.get(&10).map(String::as_str),
             Some("layer-a")
         );
         state::clear_runtime_state_for_fd(fd);
@@ -739,10 +778,10 @@ mod tests {
         }
         // The decided role supplies the options; seeding it here keeps this
         // test off the process-global policy map so it cannot race other tests.
-        conn.surface_roles.insert(10, SurfaceRole::Layer(options()));
+        crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.insert(10, SurfaceRole::Layer(options()));
         // An unadorned title must not assign the role prematurely.
         assert!(send(fd, &mut conn, &message(50, REQ_SET_TITLE, &wl_string(""))).is_empty());
-        assert!(conn.pending_role.is_some());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_some());
 
         let out = send(
             fd,
@@ -756,21 +795,21 @@ mod tests {
 
         assert_eq!(conn.ifaces.get(&50), Some(&Iface::ZwlrLayerSurface));
         assert_eq!(conn.ifaces.get(&60), Some(&Iface::ZxdgToplevelDecoration));
-        assert_eq!(conn.pending_to_client.len(), 1);
+        assert_eq!(crate::linux::wayland::services::role::role_state(&mut conn).pending_to_client.len(), 1);
         // No request typed as xdg_toplevel may reach the compositor after the
         // role became a layer surface; the decoration is answered client-side.
         assert!(
             !out.iter()
                 .any(|raw| raw == decoration.raw() || raw == mode.raw() || raw == icon.raw())
         );
-        let event = &conn.pending_to_client[0];
+        let event = &crate::linux::wayland::services::role::role_state(&mut conn).pending_to_client[0];
         assert_eq!(header(event), (60, EVT_DECORATION_CONFIGURE, 12));
         assert_eq!(u32_at(event, 8), DECORATION_CLIENT_SIDE);
 
         // The stub decoration lives on until the client destroys it.
         assert!(send(fd, &mut conn, &message(60, REQ_DESTROY, &[])).is_empty());
         assert!(!conn.ifaces.contains_key(&60));
-        assert!(!conn.injected_ids.contains(&60));
+        assert!(!crate::linux::wayland::services::objects::object_state(&mut conn).injected_ids.contains(&60));
         state::clear_runtime_state_for_fd(fd);
     }
 
@@ -810,7 +849,7 @@ mod tests {
             state::popup_policy("menu-target").is_none(),
             "the popup consumed its own policy"
         );
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
         state::clear_runtime_state_for_fd(fd);
     }
 
@@ -830,7 +869,7 @@ mod tests {
             ),
         );
         assert_eq!(conn.ifaces.get(&50), Some(&Iface::XdgToplevel));
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
     }
 
     #[test]
@@ -856,8 +895,8 @@ mod tests {
         assert_eq!(out[0], role.raw());
         assert_eq!(out[1], decoration.raw());
         assert_eq!(conn.ifaces.get(&50), Some(&Iface::XdgToplevel));
-        assert!(conn.pending_role.is_none());
-        assert!(conn.pending_to_client.is_empty());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_to_client.is_empty());
     }
 
     #[test]
@@ -877,7 +916,7 @@ mod tests {
         // A destroy is swept with the role it belongs to; it does not decide the
         // transaction by itself.
         assert!(send(fd, &mut conn, &destroy).is_empty());
-        assert!(conn.pending_role.is_some());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_some());
 
         let commit = message(10, REQ_COMMIT, &[]);
         let out = send(fd, &mut conn, &commit);
@@ -891,7 +930,7 @@ mod tests {
             ]
         );
         assert_eq!(conn.ifaces.get(&50), Some(&Iface::XdgToplevel));
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
         state::clear_runtime_state_for_fd(fd);
     }
 
@@ -910,7 +949,7 @@ mod tests {
         // normal path, unshadowed by the transaction.
         assert_eq!(out[0], role.raw());
         assert_eq!(out[1], foreign.raw());
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
         state::clear_runtime_state_for_fd(fd);
     }
 
@@ -919,7 +958,7 @@ mod tests {
         let fd = 94_016;
         let (_guard, mut conn) = reserved(fd);
         conn.ifaces.insert(2, Iface::XdgWmBase);
-        conn.surface_roles.insert(10, SurfaceRole::Layer(options()));
+        crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.insert(10, SurfaceRole::Layer(options()));
 
         // The client's block opens with `get_xdg_surface`, which claims the
         // surface's role on compositors that assign it there.
@@ -939,8 +978,8 @@ mod tests {
             message(1, 0, &word(40)).raw(),
             "the dropped id is reserved first"
         );
-        assert!(conn.injected_ids.contains(&40));
-        assert!(conn.reservations.contains_key(&40));
+        assert!(crate::linux::wayland::services::objects::object_state(&mut conn).injected_ids.contains(&40));
+        assert!(crate::linux::wayland::services::objects::object_state(&mut conn).reservations.contains_key(&40));
 
         // The role is claimed on the shell object the proxy bound for itself.
         // Objects are checked with the opcode, because opcodes alone are
@@ -964,7 +1003,7 @@ mod tests {
         let fd = 94_019;
         let (_guard, mut conn) = reserved(fd);
         conn.ifaces.insert(2, Iface::XdgWmBase);
-        conn.surface_roles.insert(10, SurfaceRole::Layer(options()));
+        crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.insert(10, SurfaceRole::Layer(options()));
 
         assert!(
             send(
@@ -983,7 +1022,7 @@ mod tests {
         // window have to outlive it.
         let body = [word(7), word(300), word(200)].concat();
         let configure = message(50, EVT_LAYER_CONFIGURE, &body);
-        let consumed = super::super::dispatch_event(
+        let consumed = crate::linux::wayland::dispatch::dispatch_event(
             &mut conn,
             &message(1, EVT_DELETE_ID, &word(40)),
             &mut Effects::default(),
@@ -992,13 +1031,13 @@ mod tests {
             matches!(consumed, Action::Suppress),
             "not the client's id to free"
         );
-        assert!(conn.xdg_to_layer.contains_key(&40), "the mapping survives");
-        assert!(conn.layer_windows.contains_key(&50));
+        assert!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).xdg_to_layer.contains_key(&40), "the mapping survives");
+        assert!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.contains_key(&50));
 
         // So a configure still reaches the client as an xdg one, and its ack
         // still reaches the compositor as a layer one.
         let mut events = Vec::new();
-        let action = super::super::dispatch_event(&mut conn, &configure, &mut Effects::default());
+        let action = crate::linux::wayland::dispatch::dispatch_event(&mut conn, &configure, &mut Effects::default());
         append_action(&mut events, &configure, action);
         assert!(!events.is_empty(), "the configure is still translated");
         let acked = send(fd, &mut conn, &message(40, REQ_ACK_CONFIGURE, &word(7)));
@@ -1015,11 +1054,11 @@ mod tests {
         let out = send(fd, &mut conn, &message(40, REQ_DESTROY, &[]));
         assert!(out.is_empty(), "nothing reaches the compositor");
         assert_eq!(
-            conn.pending_to_client,
+            crate::linux::wayland::services::role::role_state(&mut conn).pending_to_client,
             vec![message(1, EVT_DELETE_ID, &word(40)).raw()]
         );
-        assert!(!conn.reservations.contains_key(&40));
-        assert!(!conn.injected_ids.contains(&40));
+        assert!(!crate::linux::wayland::services::objects::object_state(&mut conn).reservations.contains_key(&40));
+        assert!(!crate::linux::wayland::services::objects::object_state(&mut conn).injected_ids.contains(&40));
         state::clear_runtime_state_for_fd(fd);
     }
 
@@ -1028,7 +1067,7 @@ mod tests {
         let fd = 94_024;
         let (_guard, mut conn) = reserved(fd);
         conn.ifaces.insert(2, Iface::XdgWmBase);
-        conn.surface_roles.insert(10, SurfaceRole::Layer(options()));
+        crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.insert(10, SurfaceRole::Layer(options()));
 
         assert!(
             send(
@@ -1047,15 +1086,15 @@ mod tests {
         // must not go back while they are.
         let out = send(fd, &mut conn, &message(40, REQ_DESTROY, &[]));
         assert!(out.is_empty());
-        assert!(conn.pending_to_client.is_empty(), "not released yet");
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_to_client.is_empty(), "not released yet");
         assert!(
-            conn.injected_ids.contains(&40),
+            crate::linux::wayland::services::objects::object_state(&mut conn).injected_ids.contains(&40),
             "its events are still hidden"
         );
 
         // The callback answers now. Its `done` is nobody's business...
         let done = message(40, EVT_CALLBACK_DONE, &word(7));
-        let hidden = super::super::dispatch_event(&mut conn, &done, &mut Effects::default());
+        let hidden = crate::linux::wayland::dispatch::dispatch_event(&mut conn, &done, &mut Effects::default());
         assert!(
             matches!(hidden, Action::Suppress),
             "a late callback event must not reach a reused id"
@@ -1063,15 +1102,15 @@ mod tests {
 
         // ...and its `delete_id` is exactly the release the client is waiting
         // for. It must not be recycled: the id is the client's.
-        let freed = super::super::dispatch_event(
+        let freed = crate::linux::wayland::dispatch::dispatch_event(
             &mut conn,
             &message(1, EVT_DELETE_ID, &word(40)),
             &mut Effects::default(),
         );
         assert!(matches!(freed, Action::Forward), "the client is told");
-        assert!(!conn.reservations.contains_key(&40));
-        assert!(!conn.injected_ids.contains(&40));
-        assert!(!conn.stolen_ids.contains(&40), "never handed to us");
+        assert!(!crate::linux::wayland::services::objects::object_state(&mut conn).reservations.contains_key(&40));
+        assert!(!crate::linux::wayland::services::objects::object_state(&mut conn).injected_ids.contains(&40));
+        assert!(!crate::linux::wayland::services::objects::object_state(&mut conn).stolen_ids.contains(&40), "never handed to us");
         state::clear_runtime_state_for_fd(fd);
     }
 
@@ -1082,8 +1121,8 @@ mod tests {
         conn.ifaces.insert(2, Iface::XdgWmBase);
         conn.ifaces.insert(70, Iface::ZxdgDecorationManager);
         conn.ifaces.insert(71, Iface::XdgToplevelIconManager);
-        conn.surface_roles.insert(10, SurfaceRole::Layer(options()));
-        conn.layer_shell_global = None;
+        crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.insert(10, SurfaceRole::Layer(options()));
+        crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_shell_global = None;
 
         assert!(
             send(
@@ -1111,7 +1150,7 @@ mod tests {
             &message(70, REQ_GET_TOPLEVEL_DECORATION, &body),
         );
         assert_eq!(decoration, vec![message(1, 0, &word(80)).raw()]);
-        assert_eq!(conn.pending_to_client.len(), 1, "a decoration configure");
+        assert_eq!(crate::linux::wayland::services::role::role_state(&mut conn).pending_to_client.len(), 1, "a decoration configure");
 
         let mut body = word(50);
         body.extend_from_slice(&word(0));
@@ -1128,7 +1167,7 @@ mod tests {
         let fd = 94_023;
         let (_guard, mut conn) = reserved(fd);
         conn.ifaces.insert(2, Iface::XdgWmBase);
-        conn.surface_roles.insert(10, SurfaceRole::Layer(options()));
+        crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.insert(10, SurfaceRole::Layer(options()));
 
         assert!(
             send(
@@ -1146,15 +1185,15 @@ mod tests {
         // translated.
         let out = send(fd, &mut conn, &message(40, REQ_DESTROY, &[]));
         assert!(out.is_empty());
-        assert!(conn.layer_windows.contains_key(&50), "still routed");
+        assert!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.contains_key(&50), "still routed");
         // The callback has not answered yet, so the id is not the client's to
         // reuse: it waits for that answer, which is what releases it.
-        let reservation = conn.reservations.get(&40).expect("still reserved");
+        let reservation = crate::linux::wayland::services::objects::object_state(&mut conn).reservations.get(&40).expect("still reserved");
         assert!(reservation.client_done && !reservation.callback_done);
 
         let toplevel = send(fd, &mut conn, &message(50, REQ_DESTROY, &[]));
         assert_eq!(header(&toplevel[0]), (50, REQ_LAYER_DESTROY, 8));
-        assert!(!conn.layer_windows.contains_key(&50));
+        assert!(!crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.contains_key(&50));
         state::clear_runtime_state_for_fd(fd);
     }
 
@@ -1163,9 +1202,9 @@ mod tests {
         let fd = 94_021;
         let (_guard, mut conn) = reserved(fd);
         conn.ifaces.insert(2, Iface::XdgWmBase);
-        conn.surface_roles.insert(10, SurfaceRole::Layer(options()));
+        crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.insert(10, SurfaceRole::Layer(options()));
         // The compositor withdrew layer shell after the previous show.
-        conn.layer_shell_global = None;
+        crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_shell_global = None;
 
         let create = message(2, REQ_GET_XDG_SURFACE, &[word(40), word(10)].concat());
         assert!(send(fd, &mut conn, &create).is_empty());
@@ -1182,9 +1221,9 @@ mod tests {
                 message(1, 0, &word(50)).raw()
             ]
         );
-        assert!(conn.reservations.contains_key(&40) && conn.reservations.contains_key(&50));
+        assert!(crate::linux::wayland::services::objects::object_state(&mut conn).reservations.contains_key(&40) && crate::linux::wayland::services::objects::object_state(&mut conn).reservations.contains_key(&50));
         assert!(
-            matches!(conn.surface_roles.get(&10), Some(SurfaceRole::Layer(_))),
+            matches!(crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.get(&10), Some(SurfaceRole::Layer(_))),
             "the decision is kept for a later show"
         );
         assert_eq!(
@@ -1193,7 +1232,7 @@ mod tests {
             "the client still believes it has a toplevel"
         );
         assert!(
-            !conn.layer_windows.contains_key(&50),
+            !crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.contains_key(&50),
             "but none was created"
         );
         state::clear_runtime_state_for_fd(fd);
@@ -1204,7 +1243,7 @@ mod tests {
         let fd = 94_022;
         let (_guard, mut conn) = reserved(fd);
         conn.ifaces.insert(2, Iface::XdgWmBase);
-        conn.surface_roles.insert(10, SurfaceRole::Layer(options()));
+        crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.insert(10, SurfaceRole::Layer(options()));
 
         let create = message(2, REQ_GET_XDG_SURFACE, &[word(40), word(10)].concat());
         assert!(send(fd, &mut conn, &create).is_empty());
@@ -1215,9 +1254,9 @@ mod tests {
         // this surface can never take back. The id is reserved instead, and the
         // cached decision survives for the next show.
         assert_eq!(out, vec![message(1, 0, &word(40)).raw(), sync.raw()]);
-        assert!(conn.reservations.contains_key(&40));
+        assert!(crate::linux::wayland::services::objects::object_state(&mut conn).reservations.contains_key(&40));
         assert!(matches!(
-            conn.surface_roles.get(&10),
+            crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.get(&10),
             Some(SurfaceRole::Layer(_))
         ));
         state::clear_runtime_state_for_fd(fd);
@@ -1228,7 +1267,7 @@ mod tests {
         let fd = 94_020;
         let (_guard, mut conn) = reserved(fd);
         conn.ifaces.insert(2, Iface::XdgWmBase);
-        conn.surface_ids.insert(10, "released-window".into());
+        crate::linux::wayland::interfaces::core::surfaces(&mut conn).surface_ids.insert(10, "released-window".into());
         assert!(state::set_layer_policy("released-window", options()));
 
         // The block is interrupted before the toplevel, so the creation has to
@@ -1240,7 +1279,7 @@ mod tests {
         let released = send(fd, &mut conn, &sync);
         assert_eq!(released[0], create.raw());
         assert!(matches!(
-            conn.surface_roles.get(&10),
+            crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.get(&10),
             Some(SurfaceRole::Toplevel { reported: false })
         ));
 
@@ -1299,7 +1338,7 @@ mod tests {
         let out = send(fd, &mut conn, &attach);
         assert_eq!(out[0], create.raw());
         assert_eq!(out[1], attach.raw());
-        assert!(conn.pending_xdg_surface.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_xdg_surface.is_none());
         state::clear_runtime_state_for_fd(fd);
     }
 
@@ -1316,7 +1355,7 @@ mod tests {
         // The client builds a new role object over the same wl_surface, with a
         // fresh toplevel id and no title.
         conn.ifaces.insert(41, Iface::XdgSurface);
-        conn.xdg_to_wl.insert(41, 10);
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_to_wl.insert(41, 10);
         let out = send(fd, &mut conn, &message(41, REQ_GET_TOPLEVEL, &word(51)));
 
         // No bind and no title: the cached role is applied immediately, under
@@ -1327,13 +1366,13 @@ mod tests {
         assert_eq!(u32_at(&out[0], 8), 51, "the new toplevel id");
         assert_eq!(conn.ifaces.get(&51), Some(&Iface::ZwlrLayerSurface));
         assert_eq!(conn.ifaces.get(&41), Some(&Iface::XdgSurface));
-        assert_eq!(conn.wl_to_layer.get(&10), Some(&51));
-        assert_eq!(conn.layer_windows.get(&51).map(|w| w.wl_surface), Some(10));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).wl_to_layer.get(&10), Some(&51));
+        assert_eq!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.get(&51).map(|w| w.wl_surface), Some(10));
         assert!(matches!(
-            conn.surface_roles.get(&10),
+            crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.get(&10),
             Some(SurfaceRole::Layer(cached)) if *cached == options()
         ));
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
         state::clear_runtime_state_for_fd(fd);
     }
 
@@ -1349,12 +1388,12 @@ mod tests {
         for _ in 0..MAX_SWEPT_ROLE_REQUESTS - 1 {
             assert!(send(fd, &mut conn, &message(50, 9, &word(1))).is_empty());
         }
-        assert!(conn.pending_role.is_some());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_some());
 
         let out = send(fd, &mut conn, &message(50, 9, &word(1)));
         assert_eq!(out.len(), MAX_SWEPT_ROLE_REQUESTS + 1);
         assert_eq!(out[0], role.raw(), "the role is emitted first");
-        assert!(conn.pending_role.is_none());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_role.is_none());
         assert_eq!(conn.ifaces.get(&50), Some(&Iface::XdgToplevel));
         state::clear_runtime_state_for_fd(fd);
     }
@@ -1363,15 +1402,15 @@ mod tests {
     fn a_surface_that_is_already_a_toplevel_refuses_the_layer_role_and_reports_it_once() {
         let fd = 94_012;
         let (_guard, mut conn) = reserved(fd);
-        conn.surface_roles
+        crate::linux::wayland::services::role::role_state(&mut conn).surface_roles
             .insert(10, SurfaceRole::Toplevel { reported: false });
-        conn.surface_ids.insert(10, "4711".into());
+        crate::linux::wayland::interfaces::core::surfaces(&mut conn).surface_ids.insert(10, "4711".into());
         assert!(state::set_layer_policy("4711", options()));
 
         // The name lives on the surface itself, which is what the refusal
         // report resolves; there is no separate application-level lookup to be
         // cleared any more.
-        assert_eq!(conn.surface_ids.get(&10).map(String::as_str), Some("4711"));
+        assert_eq!(crate::linux::wayland::interfaces::core::surfaces(&mut conn).surface_ids.get(&10).map(String::as_str), Some("4711"));
 
         let (out, fx) =
             dispatch_and_collect(fd, &mut conn, &message(40, REQ_GET_TOPLEVEL, &word(50)));
@@ -1379,15 +1418,15 @@ mod tests {
         assert_eq!(conn.ifaces.get(&50), Some(&Iface::XdgToplevel));
         assert_eq!(conn.ifaces.get(&40), Some(&Iface::XdgSurface));
         assert!(matches!(
-            conn.surface_roles.get(&10),
+            crate::linux::wayland::services::role::role_state(&mut conn).surface_roles.get(&10),
             Some(SurfaceRole::Toplevel { reported: true })
         ));
-        assert!(!conn.layer_windows.contains_key(&50));
+        assert!(!crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.contains_key(&50));
         assert_eq!(fx.layer_shell_refused.as_deref(), Some("4711"));
 
         // A later role object on the same surface is refused again, but the
         // application is told only once.
-        conn.xdg_to_wl.insert(41, 10);
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn).xdg_to_wl.insert(41, 10);
         let (again, fx) =
             dispatch_and_collect(fd, &mut conn, &message(41, REQ_GET_TOPLEVEL, &word(51)));
         // The policy has been consulted; drop it before asserting so the
@@ -1395,7 +1434,7 @@ mod tests {
         state::clear_all_layer_policies();
         assert_eq!(again.len(), 1);
         assert_eq!(conn.ifaces.get(&51), Some(&Iface::XdgToplevel));
-        assert!(!conn.layer_windows.contains_key(&51));
+        assert!(!crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.contains_key(&51));
         assert!(
             fx.layer_shell_refused.is_none(),
             "reported once per surface"

@@ -5,12 +5,14 @@
 //! validity rules the protocol imposes, and the wire messages the proxy emits
 //! or synthesises on the client's behalf.
 
-use super::codec::{
-    EVT_DECORATION_CONFIGURE, EVT_DELETE_ID, EVT_TOPLEVEL_CLOSE, EVT_TOPLEVEL_CONFIGURE, REQ_BIND,
+use super::interfaces::core::{EVT_DELETE_ID, REQ_BIND};
+use super::interfaces::decoration::EVT_DECORATION_CONFIGURE;
+use super::interfaces::layer_shell::{
     REQ_GET_LAYER_SURFACE, REQ_LAYER_ACK_CONFIGURE, REQ_LAYER_DESTROY, REQ_LAYER_GET_POPUP,
     REQ_LAYER_SET_ANCHOR, REQ_LAYER_SET_EXCLUSIVE_ZONE, REQ_LAYER_SET_KEYBOARD_INTERACTIVITY,
     REQ_LAYER_SET_MARGIN, REQ_LAYER_SET_SIZE,
 };
+use super::interfaces::xdg_shell::{EVT_TOPLEVEL_CLOSE, EVT_TOPLEVEL_CONFIGURE};
 
 /// The interface name the layer-shell global is advertised under.
 pub(crate) const INTERFACE: &str = "zwlr_layer_shell_v1";
@@ -24,7 +26,7 @@ pub(crate) const SUPPORTED_VERSION: u32 = 4;
 /// `zwlr_layer_surface_v1.keyboard_interactivity.on_demand` exists from here.
 const ON_DEMAND_SINCE_VERSION: u32 = 4;
 
-// ── Enumerations ───────────────────────────────────────────────────────────
+// region: Enumerations
 
 pub(crate) const LAYER_BACKGROUND: u32 = 0;
 pub(crate) const LAYER_BOTTOM: u32 = 1;
@@ -44,7 +46,8 @@ pub(crate) const KEYBOARD_ON_DEMAND: u32 = 2;
 /// Longest namespace accepted; compositors may impose their own limits.
 const MAX_NAMESPACE_LEN: usize = 32;
 
-// ── Options ────────────────────────────────────────────────────────────────
+// endregion
+// region: Options
 
 /// The layer surface state applied when a window is created.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -141,7 +144,8 @@ impl LayerShellOptions {
     }
 }
 
-// ── Wire encoding ──────────────────────────────────────────────────────────
+// endregion
+// region: Wire encoding
 
 fn message(object_id: u32, opcode: u16, body: &[u8]) -> Vec<u8> {
     debug_assert_eq!(body.len() % 4, 0, "wayland bodies are word aligned");
@@ -328,7 +332,7 @@ pub(crate) fn delete_id(id: u32) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::codec::REQ_GET_POPUP;
+    use super::super::interfaces::xdg_shell::REQ_GET_POPUP;
     use super::super::test_support::header;
     use super::*;
 
@@ -538,3 +542,4 @@ mod tests {
         assert_eq!(none.effective_keyboard(1), KEYBOARD_NONE);
     }
 }
+// endregion

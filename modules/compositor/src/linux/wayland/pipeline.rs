@@ -1,16 +1,16 @@
 use std::os::fd::RawFd;
 use std::time::Instant;
 
-use super::super::proxy::{Cmsg, Direction, Filtered};
+use super::super::proxy::api::{Cmsg, Direction, Filtered};
 use super::codec;
-use super::handlers::{self, Action, Effects};
+use super::dispatch::{Action, Effects};
 use super::state::*;
 
 /// Stream pipeline: reassemble bytes → decode messages → run the functionality
 /// handlers → reassemble forwarded bytes.
 ///
 /// This is the only glue between the transport and the Wayland handlers; all
-/// interception/injection rules live in `handlers/`.
+/// interception/injection rules live in `interfaces/` and `services/`.
 pub(crate) fn filter(
     fd: RawFd,
     dir: Direction,
@@ -72,7 +72,7 @@ pub(crate) fn filter(
 
     let had_complete_msgs = !msgs.is_empty();
 
-    // ── Functionality: dispatch each message to its handler ──
+    // region: Functionality: dispatch each message to its handler
     let mut out = Vec::new();
     let mut fx = Effects::default();
     {
@@ -87,16 +87,16 @@ pub(crate) fn filter(
             && had_complete_msgs
             && let Some(conn) = guard.as_mut().and_then(|g| g.get_mut(&fd))
         {
-            for message in std::mem::take(&mut conn.pending_to_client) {
+            for message in std::mem::take(&mut crate::linux::wayland::services::role::role_state(conn).pending_to_client) {
                 out.extend_from_slice(&message);
             }
         }
         for msg in &msgs {
             let action = if let Some(conn) = guard.as_mut().and_then(|g| g.get_mut(&fd)) {
                 if is_event {
-                    handlers::dispatch_event(conn, msg, &mut fx)
+                    super::dispatch::dispatch_event_from(fd, conn, msg, &mut fx)
                 } else {
-                    handlers::dispatch_request(fd, conn, msg, &mut fx)
+                    super::dispatch::dispatch_request(fd, conn, msg, &mut fx)
                 }
             } else {
                 Action::Forward
@@ -163,7 +163,8 @@ pub(crate) fn filter(
         clear_first_cursor_enter_watchers_for_surface(fd, wl_surface_id);
     }
 
-    // ── Ancillary data + output assembly (unchanged semantics) ──
+    // endregion
+    // region: Ancillary data + output assembly (unchanged semantics)
     pending_ctrl.bytes.extend_from_slice(&new_ctrl_bytes);
     pending_ctrl.fds.extend(new_ctrl_fds);
 
@@ -411,10 +412,10 @@ mod tests {
         // caller must be able to see that the id went into the pool.
         let stolen = conn.take(
             Direction::Inbound,
-            &message_bytes(1, codec::EVT_DELETE_ID, &500u32.to_ne_bytes()),
+            &message_bytes(1, super::super::interfaces::core::EVT_DELETE_ID, &500u32.to_ne_bytes()),
         );
         assert!(stolen.data.is_empty(), "the event is not forwarded");
-        assert_eq!(conn.with_conn(|c| c.stolen_ids.clone()), vec![500]);
+        assert_eq!(conn.with_conn(|c| crate::linux::wayland::services::objects::object_state_ref(c).stolen_ids.clone()), vec![500]);
 
         // Everything else still goes through.
         let normal = message_bytes(3, 1, &[1, 2, 3, 4]);
@@ -429,22 +430,20 @@ mod tests {
 
         // A decoration configure the proxy owes the client.
         let owed = vec![9u8, 0, 0, 0, 12, 0, 0, 0, 1, 0, 0, 0];
-        CONNS
-            .get()
-            .expect("initialised")
-            .lock()
-            .unwrap()
-            .get_mut(&conn.fd())
-            .expect("a connection")
-            .pending_to_client
-            .push(owed.clone());
+        {
+            let mut map = CONNS.get().expect("initialised").lock().unwrap();
+            let state = crate::linux::wayland::services::role::role_state(
+                map.get_mut(&conn.fd()).expect("a connection"),
+            );
+            state.pending_to_client.push(owed.clone());
+        }
 
         // Half a message: nothing is emitted, and nothing may be dropped.
         let bytes = message_bytes(1, 0, &[]);
         let (head, tail) = bytes.split_at(4);
         assert!(conn.take(Direction::Inbound, head).data.is_empty());
         assert_eq!(
-            conn.with_conn(|c| c.pending_to_client.len()),
+            conn.with_conn(|c| crate::linux::wayland::services::role::role_state_ref(c).pending_to_client.len()),
             1,
             "still queued"
         );
@@ -482,16 +481,16 @@ mod tests {
         // Seed that state, so the reset below is observable rather than assumed.
         conn.take(
             Direction::Inbound,
-            &message_bytes(1, codec::EVT_DELETE_ID, &500u32.to_ne_bytes()),
+            &message_bytes(1, super::super::interfaces::core::EVT_DELETE_ID, &500u32.to_ne_bytes()),
         );
-        assert_eq!(conn.with_conn(|c| c.stolen_ids.clone()), vec![500]);
+        assert_eq!(conn.with_conn(|c| crate::linux::wayland::services::objects::object_state_ref(c).stolen_ids.clone()), vec![500]);
 
         // Garbage that never parses: it stays in the reassembly buffer.
         let garbage = vec![0u8; (4 << 20) + 16];
         let flooded = conn.take(Direction::Inbound, &garbage);
         assert!(flooded.data.is_empty(), "nothing is forwarded while lost");
         assert!(
-            conn.with_conn(|c| c.stolen_ids.is_empty()),
+            conn.with_conn(|c| crate::linux::wayland::services::objects::object_state_ref(c).stolen_ids.is_empty()),
             "the desynced stream abandons the ids it had stolen"
         );
 
@@ -526,3 +525,4 @@ mod tests {
         );
     }
 }
+    // endregion

@@ -1,8 +1,7 @@
 use std::os::fd::RawFd;
 
-use super::super::proxy::{Cmsg, Filtered};
+use super::super::proxy::api::{Cmsg, Filtered};
 use super::codec::*;
-use super::handlers;
 use super::state::*;
 
 /// Disposition of the message carrying the first byte of the current chunk —
@@ -109,22 +108,22 @@ pub(crate) fn feed_inbound(fd: RawFd, chunk: &[u8], cmsg: Option<Cmsg>) -> Optio
         if !conn.rx_stream_drop {
             out.extend_from_slice(&chunk[..n]);
         }
-        if conn.press_remaining > 0 {
-            let p_n = conn.press_remaining.min(n);
-            conn.press_accum.extend_from_slice(&chunk[..p_n]);
-            conn.press_remaining -= p_n;
-            if conn.press_remaining == 0 {
-                conn.last_button_press = Some(std::mem::take(&mut conn.press_accum));
-                conn.last_gesture = Some(GestureKind::Button);
+        if crate::linux::x11::modules::pointer_gestures::state(conn).press_remaining > 0 {
+            let p_n = crate::linux::x11::modules::pointer_gestures::state(conn).press_remaining.min(n);
+            crate::linux::x11::modules::pointer_gestures::state(conn).press_accum.extend_from_slice(&chunk[..p_n]);
+            crate::linux::x11::modules::pointer_gestures::state(conn).press_remaining -= p_n;
+            if crate::linux::x11::modules::pointer_gestures::state(conn).press_remaining == 0 {
+                crate::linux::x11::modules::pointer_gestures::state(conn).last_button_press = Some(std::mem::take(&mut crate::linux::x11::modules::pointer_gestures::state(conn).press_accum));
+                crate::linux::x11::modules::pointer_gestures::state(conn).last_gesture = Some(crate::linux::x11::modules::pointer_gestures::GestureKind::Button);
             }
         }
-        if conn.touch_remaining > 0 {
-            let p_n = conn.touch_remaining.min(n);
-            conn.touch_accum.extend_from_slice(&chunk[..p_n]);
-            conn.touch_remaining -= p_n;
-            if conn.touch_remaining == 0 {
-                conn.last_touch_begin = Some(std::mem::take(&mut conn.touch_accum));
-                conn.last_gesture = Some(GestureKind::TouchBegin);
+        if crate::linux::x11::modules::pointer_gestures::state(conn).touch_remaining > 0 {
+            let p_n = crate::linux::x11::modules::pointer_gestures::state(conn).touch_remaining.min(n);
+            crate::linux::x11::modules::pointer_gestures::state(conn).touch_accum.extend_from_slice(&chunk[..p_n]);
+            crate::linux::x11::modules::pointer_gestures::state(conn).touch_remaining -= p_n;
+            if crate::linux::x11::modules::pointer_gestures::state(conn).touch_remaining == 0 {
+                crate::linux::x11::modules::pointer_gestures::state(conn).last_touch_begin = Some(std::mem::take(&mut crate::linux::x11::modules::pointer_gestures::state(conn).touch_accum));
+                crate::linux::x11::modules::pointer_gestures::state(conn).last_gesture = Some(crate::linux::x11::modules::pointer_gestures::GestureKind::TouchBegin);
             }
         }
         conn.rx_stream_remaining -= n;
@@ -194,7 +193,7 @@ pub(crate) fn feed_inbound(fd: RawFd, chunk: &[u8], cmsg: Option<Cmsg>) -> Optio
                 break;
             }
             let code = conn.rx_buf[off];
-            let is_reply_or_error = code == 0 || code == 1;
+            let is_reply_or_error = code == ERROR_CODE || code == REPLY_CODE;
 
             let total = match code & 0x7F {
                 1 | 35 => {
@@ -230,7 +229,23 @@ pub(crate) fn feed_inbound(fd: RawFd, chunk: &[u8], cmsg: Option<Cmsg>) -> Optio
             let mut drop = false;
 
             if is_reply_or_error {
-                drop = handlers::replies::on_reply(conn, code, seq, off);
+                drop = super::replies::on_reply(conn, code, seq, off, inspect_len);
+            } else {
+                let event = super::modules::EventView {
+                    code: code & 0x7F,
+                    sequence: seq,
+                    offset: off,
+                    inspect_len,
+                    is_le: conn.is_le,
+                };
+                for module in super::modules::all() {
+                    if matches!(
+                        module.on_event(conn, &event),
+                        super::modules::EventAction::Suppress
+                    ) {
+                        drop = true;
+                    }
+                }
             }
 
             let available = conn.rx_buf.len() - off;
@@ -249,29 +264,29 @@ pub(crate) fn feed_inbound(fd: RawFd, chunk: &[u8], cmsg: Option<Cmsg>) -> Optio
                 let evt_code = code & 0x7F;
                 out.extend_from_slice(&conn.rx_buf[off..off + forward_len]);
 
-                handlers::sequence::rewrite_seq(conn, seq, evt_code, &mut out, out_start);
+                super::sequence::rewrite_seq(conn, seq, evt_code, &mut out, out_start);
 
-                let is_press = handlers::button::track_button(conn, evt_code, off, inspect_len);
+                let is_press = super::modules::pointer_gestures::track_button(conn, evt_code, off, inspect_len);
                 let is_touch = !is_press
-                    && handlers::button::track_touch_begin(conn, evt_code, off, inspect_len);
+                    && super::modules::pointer_gestures::track_touch_begin(conn, evt_code, off, inspect_len);
 
                 if is_press {
-                    conn.press_accum.clear();
-                    conn.press_accum
+                    crate::linux::x11::modules::pointer_gestures::state(conn).press_accum.clear();
+                    crate::linux::x11::modules::pointer_gestures::state(conn).press_accum
                         .extend_from_slice(&out[out_start..out_start + forward_len]);
-                    conn.press_remaining = total - forward_len;
-                    if conn.press_remaining == 0 {
-                        conn.last_button_press = Some(std::mem::take(&mut conn.press_accum));
-                        conn.last_gesture = Some(GestureKind::Button);
+                    crate::linux::x11::modules::pointer_gestures::state(conn).press_remaining = total - forward_len;
+                    if crate::linux::x11::modules::pointer_gestures::state(conn).press_remaining == 0 {
+                        crate::linux::x11::modules::pointer_gestures::state(conn).last_button_press = Some(std::mem::take(&mut crate::linux::x11::modules::pointer_gestures::state(conn).press_accum));
+                        crate::linux::x11::modules::pointer_gestures::state(conn).last_gesture = Some(crate::linux::x11::modules::pointer_gestures::GestureKind::Button);
                     }
                 } else if is_touch {
-                    conn.touch_accum.clear();
-                    conn.touch_accum
+                    crate::linux::x11::modules::pointer_gestures::state(conn).touch_accum.clear();
+                    crate::linux::x11::modules::pointer_gestures::state(conn).touch_accum
                         .extend_from_slice(&out[out_start..out_start + forward_len]);
-                    conn.touch_remaining = total - forward_len;
-                    if conn.touch_remaining == 0 {
-                        conn.last_touch_begin = Some(std::mem::take(&mut conn.touch_accum));
-                        conn.last_gesture = Some(GestureKind::TouchBegin);
+                    crate::linux::x11::modules::pointer_gestures::state(conn).touch_remaining = total - forward_len;
+                    if crate::linux::x11::modules::pointer_gestures::state(conn).touch_remaining == 0 {
+                        crate::linux::x11::modules::pointer_gestures::state(conn).last_touch_begin = Some(std::mem::take(&mut crate::linux::x11::modules::pointer_gestures::state(conn).touch_accum));
+                        crate::linux::x11::modules::pointer_gestures::state(conn).last_gesture = Some(crate::linux::x11::modules::pointer_gestures::GestureKind::TouchBegin);
                     }
                 }
             }
@@ -371,9 +386,14 @@ pub(crate) fn feed_outbound(fd: RawFd, chunk: &[u8], cmsg: Option<Cmsg>) -> Opti
             out.extend_from_slice(&conn.tx_buf[off..off + total]);
             off += total;
 
-            for request in handlers::setup::initial_requests(conn) {
+            let first_injected_seq = conn.server_seq.wrapping_add(1);
+            for request in super::modules::setup_requests(conn) {
                 out.extend_from_slice(&request);
             }
+            // The offset takes effect at the first injected sequence; see
+            // `X11Conn::begin_injected_requests` for why this matters.
+            conn.offset_transitions
+                .push((first_injected_seq, conn.seq_offset));
         } else {
             if conn.tx_buf.len() - off < 4 {
                 if off <= head_idx {
@@ -721,22 +741,13 @@ mod tests {
         assert_eq!(conn.tx_state, State::Connected);
         assert_eq!(conn.server_seq, injected_probe_count() as u16);
         assert_eq!(conn.seq_offset, injected_probe_count() as u16);
-        let kinds = [
-            InjectedType::InternAtomNetWmMoveresize,
-            InjectedType::InternAtomNetWmWindowType,
-            InjectedType::InternAtomNetWmWindowTypeDesktop,
-            InjectedType::InternAtomNetWmState,
-            InjectedType::InternAtomNetWmStateBelow,
-            InjectedType::QueryExtensionShape,
-            InjectedType::QueryExtensionXInput,
-        ];
-        for (i, kind) in kinds.iter().enumerate() {
-            assert_eq!(
-                conn.injected_seqs.get(&(i as u16 + 1)),
-                Some(kind),
-                "injected request {}",
-                i + 1
-            );
+        let owners = ["ewmh", "ewmh", "ewmh", "ewmh", "ewmh", "shape", "xinput2"];
+        for (i, owner) in owners.iter().enumerate() {
+            let reply = conn
+                .injected_seqs
+                .get(&(i as u16 + 1))
+                .expect("every probe is recorded");
+            assert_eq!(reply.module, *owner, "injected request {}", i + 1);
         }
         assert_eq!(
             conn.offset_transitions.last(),
@@ -921,14 +932,14 @@ mod tests {
         assert_eq!(forwarded.data.len(), 32);
         assert_eq!(r16(&forwarded.data[2..4], true), 92);
 
-        let conn = conn.take();
-        assert_eq!(conn.net_wm_moveresize, Some(0xDEAD_BEEF));
-        assert_eq!(conn.net_wm.window_type, Some(0x100));
-        assert_eq!(conn.net_wm.window_type_desktop, Some(0x101));
-        assert_eq!(conn.net_wm.state, Some(0x102));
-        assert_eq!(conn.net_wm.state_below, Some(0x103));
-        assert_eq!(conn.shape_opcode, Some(130));
-        assert_eq!(conn.xi_opcode, Some(131));
+        let mut conn = conn.take();
+        assert_eq!(crate::linux::x11::modules::ewmh::state(&mut conn).net_wm_moveresize, Some(0xDEAD_BEEF));
+        assert_eq!(crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.window_type, Some(0x100));
+        assert_eq!(crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.window_type_desktop, Some(0x101));
+        assert_eq!(crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.state, Some(0x102));
+        assert_eq!(crate::linux::x11::modules::ewmh::state(&mut conn).net_wm.state_below, Some(0x103));
+        assert_eq!(crate::linux::x11::modules::shape::state(&mut conn).opcode, Some(130));
+        assert_eq!(crate::linux::x11::modules::xinput2::state(&mut conn).opcode, Some(131));
         assert!(conn.injected_seqs.is_empty(), "each reply is consumed once");
     }
 

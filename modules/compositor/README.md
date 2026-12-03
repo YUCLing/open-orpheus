@@ -34,18 +34,18 @@ everything it does:
 
 ### What lives where
 
-| State                                                       | Key                                | Lives until                  |
-| ----------------------------------------------------------- | ---------------------------------- | ---------------------------- |
-| `WaylandConn::surface_ids`                                  | `wl_surface` → managed id          | the surface is destroyed     |
-| `WaylandConn::surface_roles`                                | `wl_surface` → `SurfaceRole`       | the surface is destroyed     |
-| `WaylandConn::outputs`                                      | `Display.id` → `wl_output` objects | the global is withdrawn      |
-| `WaylandConn::layer_windows`, `wl_to_layer`, `xdg_to_layer` | the per-show role objects          | the role object is destroyed |
-| `WaylandConn::surface_outputs`                              | `wl_surface` → entered outputs     | the surface is destroyed     |
-| `WaylandConn::layer_sizes`                                  | `wl_surface` → pending `set_size`  | the next commit              |
-| `WaylandConn::pending_role`                                 | the open role transaction          | it is decided                |
-| `WINDOW_ROLES`                                              | managed id → the role it asked for | consumed, or cleared         |
-| `RECORDED_INPUT_REGIONS`                                    | managed id → input region          | cleared by the application   |
-| `WaylandConn::injected_ids`, `stolen_ids`                   | the proxy's own object ids         | the id is recycled           |
+| State                                                           | Key                                | Lives until                  |
+| --------------------------------------------------------------- | ---------------------------------- | ---------------------------- |
+| `SurfaceState::surface_ids`                                     | `wl_surface` → managed id          | the surface is destroyed     |
+| `RoleState::surface_roles`                                      | `wl_surface` → `SurfaceRole`       | the surface is destroyed     |
+| `OutputState::outputs`                                          | `Display.id` → `wl_output` objects | the global is withdrawn      |
+| `LayerShellState::layer_windows`, `wl_to_layer`, `xdg_to_layer` | the per-show role objects          | the role object is destroyed |
+| `SurfaceState::surface_outputs`                                 | `wl_surface` → entered outputs     | the surface is destroyed     |
+| `LayerShellState::layer_sizes`                                  | `wl_surface` → pending `set_size`  | the next commit              |
+| `RoleState::pending_role`                                       | the open role transaction          | it is decided                |
+| `WINDOW_ROLES`                                                  | managed id → the role it asked for | consumed, or cleared         |
+| `RECORDED_INPUT_REGIONS`                                        | managed id → input region          | cleared by the application   |
+| `ObjectState::injected_ids`, `stolen_ids`                       | the proxy's own object ids         | the id is recycled           |
 
 There is no `managed id → surface` map: that would duplicate `surface_ids` with
 its own invalidation rules, so `state::window_surface` derives it by scanning the
@@ -345,3 +345,144 @@ same feature there. `ManagedWindow`-based windows reach this through
 background window is not a window _on_ the screen but the screen itself, so that
 caller also sizes the window to the display — on Wayland the layer surface's four
 anchors do that on their own, and nothing else would.
+
+## Proxy internals: adding protocol support
+
+The proxy has three layers, each with one registration point:
+
+| Layer                    | What it owns                                            | Register in                                                    |
+| ------------------------ | ------------------------------------------------------- | -------------------------------------------------------------- |
+| Display protocol         | One socket type (Wayland, X11, a future display server) | `proxy::register_protocols!` in `src/linux.rs`                 |
+| Wayland interface family | A Wayland protocol family and its interfaces            | `wayland_interfaces!` in `src/linux/wayland/interfaces/mod.rs` |
+| X11 extension            | An X11 extension or feature module                      | `x11_modules!` in `src/linux/x11/modules/mod.rs`               |
+
+Only `src/linux.rs` and the generated `index.d.ts` are public. Everything below
+`wayland/`, `x11/` and `proxy/` is `pub(crate)`.
+
+### API surfaces
+
+- **JS/N-API**: `#[napi]` functions in `src/linux.rs`, generated `index.d.ts`.
+  A protocol does not expose anything automatically.
+- **Display facade**: `wayland/mod.rs` and `x11/mod.rs`, called by `linux.rs`.
+- **Extension SDK**: `wayland/api.rs` and `x11/api.rs`. Interface/module code
+  imports only these.
+- **Effects/callbacks**: handlers enqueue `Effects`/`X11Effects` values applied
+  after the connection lock is released; asynchronous events use the existing
+  watcher registries bridged by `linux.rs`.
+
+A handler never calls JavaScript or blocks while holding `CONNS`/`X11_CONNS`.
+Commands return `bool`/`Option`/`Result`; handlers return `Action`,
+`EventAction` or (Wayland) `Action`.
+
+### State and constants belong to their protocol
+
+`WaylandConn` and `X11Conn` are containers, not protocol state dumps:
+
+- `WaylandConn` holds the generic object graph (`ifaces`) and the typed
+  per-family store (`ext`). Each interface family (or service) declares its own
+  state struct and `state`/`state_ref` accessors next to its handlers.
+- `X11Conn` holds only connection framing, sequence/reply routing and the
+  typed module store. EWMH, SHAPE, XInput2, QueryPointer and gesture state live
+  in their modules.
+- Wire opcodes, event codes and protocol strings live in the module that owns
+  the interface; `codec.rs` keeps only generic framing, argument accessors and
+  socket detection.
+- Defaults are initialized on connection creation through
+  `on_connection_open`; `reset_tracking` clears and re-initializes the store.
+
+This is what makes a new family self-contained: its state, constants, decoders
+and handlers all live in its own module.
+
+### Adding a Wayland protocol family
+
+Create `src/linux/wayland/interfaces/session_management.rs`:
+
+```rust
+use crate::linux::wayland::api::{
+    Action, Ctx, Iface, Interface, WaylandConn,
+};
+use crate::linux::wayland::api::wire::WlMessage;
+
+pub(crate) struct XdgSessionManager;
+
+impl Interface for XdgSessionManager {
+    fn name(&self) -> &'static str { "xdg_session_manager_v1" }
+    fn tag(&self) -> Iface { Iface::XdgSessionManager }
+
+    fn on_bind(&self, conn: &mut WaylandConn, _msg: &WlMessage, new_id: u32) {
+        conn.ext_state::<SessionState>().manager = Some(new_id);
+    }
+
+    fn on_request(&self, ctx: &mut Ctx<'_>) -> Action {
+        // Decode here; opcodes and encoders live in this file.
+        Action::Forward
+    }
+}
+
+#[derive(Default)]
+struct SessionState { manager: Option<u32> }
+```
+
+and add one line to `wayland_interfaces!`:
+
+```rust
+session_management => [XdgSessionManager, XdgSession, XdgToplevelSession],
+```
+
+The macro declares the module, adds the `Iface` variants and builds the
+descriptor list. No edit to `codec.rs`, the central dispatch, the bind table or
+`WaylandConn` is needed. A family may be a file or a directory; the built-in families are files today.
+
+State for new families goes in `conn.ext_state::<T>()`. Cross-interface
+mechanisms (the role transaction, converted-window shadowing) stay services in
+`services/`; a protocol needing pre-dispatch interception adds a service hook
+rather than reaching into the pipeline.
+
+### Adding an X11 extension
+
+Create `src/linux/x11/modules/randr.rs`:
+
+```rust
+use crate::linux::x11::api::{
+    EventAction, EventView, ReplyView, X11Conn, X11Module, request,
+};
+
+pub(crate) struct Randr;
+
+impl X11Module for Randr {
+    fn name(&self) -> &'static str { "randr" }
+
+    fn setup(&self, conn: &mut X11Conn) -> Vec<Vec<u8>> {
+        vec![request::query_extension(conn, "RANDR", self.name(), 1)]
+    }
+
+    fn on_reply(&self, conn: &mut X11Conn, kind: u16, reply: &ReplyView) {
+        // Harvest the reply and keep per-connection state in
+        // conn.ext_state::<RandrState>().
+    }
+
+    fn on_event(&self, _conn: &mut X11Conn, _event: &EventView) -> EventAction {
+        EventAction::Forward
+    }
+}
+```
+
+and add one line to `x11_modules!`:
+
+```rust
+randr => Randr,
+```
+
+The pipeline calls module hooks in setup order and routes injected replies back
+by module name and kind. It does not need to know about RANDR.
+
+### Invariants
+
+- Registration order is match/setup order. Do not reorder entries without
+  considering which protocol wins a socket or which probe is sent first.
+- Wayland `Iface` discriminants are generated from the macro list and must stay
+  aligned with the descriptor list; debug assertions check it.
+- New state belongs in `ext_state`; new public commands belong in the facade
+  and, only if the app needs them, in an explicit `#[napi]` wrapper.
+- `filter`/pipeline handlers may return "suppress" only after handling file
+  descriptors they own.

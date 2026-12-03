@@ -7,10 +7,11 @@
 
 use std::os::fd::RawFd;
 
-use super::super::codec::{REQ_SET_TITLE, WlMessage, parse_custom_title};
-use super::super::inject;
-use super::super::state::WaylandConn;
-use super::{Action, Effects};
+use crate::linux::wayland::codec::WlMessage;
+use crate::linux::wayland::dispatch::{Action, Effects};
+use crate::linux::wayland::inject;
+use crate::linux::wayland::interfaces::xdg_shell::{REQ_SET_TITLE, parse_custom_title};
+use crate::linux::wayland::state::WaylandConn;
 
 /// `xdg_toplevel.set_title(title)`, rebuilt without the id.
 fn set_title(object_id: u32, title: &str) -> Vec<u8> {
@@ -51,9 +52,9 @@ pub(crate) fn on_set_title(
     if let Some(wl_surf) = conn.toplevel_wl_surface(msg.object_id) {
         // The surface keeps the name for as long as it lives: a destroy in
         // between must not leave a window that cannot be reported by name.
-        conn.surface_ids.insert(wl_surf, managed_id.to_string());
+        crate::linux::wayland::interfaces::core::surfaces(conn).surface_ids.insert(wl_surf, managed_id.to_string());
         if let Some(fd) = fd {
-            super::super::state::arm_window_cursor_watchers(fd, wl_surf, managed_id);
+            crate::linux::wayland::state::arm_window_cursor_watchers(fd, wl_surf, managed_id);
         }
         // The id now names this surface, so the window's recorded region has to
         // reach it. It is emitted before this surface's next commit — a
@@ -67,8 +68,8 @@ pub(crate) fn on_set_title(
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::codec::decorate_title;
-    use super::super::super::test_support::header;
+    use crate::linux::wayland::interfaces::xdg_shell::decorate_title;
+    use crate::linux::wayland::test_support::header;
     use super::*;
 
     #[test]

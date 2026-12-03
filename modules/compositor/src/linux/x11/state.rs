@@ -1,7 +1,8 @@
 use std::{
+    any::{Any, TypeId},
     collections::HashMap,
     os::fd::RawFd,
-    sync::{Arc, Condvar, Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
 };
 
 pub(crate) const X11_BUFFER_LIMIT: usize = 4 * 1024 * 1024;
@@ -12,47 +13,15 @@ pub(crate) enum State {
     Connected,
 }
 
-#[derive(PartialEq, Clone, Copy, Debug)]
-pub(crate) enum InjectedType {
-    InternAtomNetWmMoveresize,
-    InternAtomNetWmWindowType,
-    InternAtomNetWmWindowTypeDesktop,
-    InternAtomNetWmState,
-    InternAtomNetWmStateBelow,
-    QueryExtensionShape,
-    QueryExtensionXInput,
-    QueryPointer,
-    Other,
-}
-
-/// The EWMH atoms a window's stacking needs, interned once at setup.
+/// Who owns a reply to an injected request.
 ///
-/// `None` means the reply has not arrived yet (or the atom could not be
-/// interned), which is what makes an injection that needs one fail rather than
-/// write a bogus property.
-#[derive(Default, Clone, Copy)]
-pub(crate) struct NetWmAtoms {
-    /// `_NET_WM_WINDOW_TYPE`, the property a window's type is written to.
-    pub(crate) window_type: Option<u32>,
-    /// `_NET_WM_WINDOW_TYPE_DESKTOP`, the type that puts a window in the
-    /// desktop layer.
-    pub(crate) window_type_desktop: Option<u32>,
-    /// `_NET_WM_STATE`, the property stacking and other states are written to.
-    pub(crate) state: Option<u32>,
-    /// `_NET_WM_STATE_BELOW`, the layer directly above the desktop window.
-    pub(crate) state_below: Option<u32>,
-}
-
-/// The most recently captured press gesture (button press or touch begin).
-#[derive(PartialEq, Clone, Copy, Debug)]
-pub(crate) enum GestureKind {
-    Button,
-    TouchBegin,
-}
-
-pub(crate) struct QueryPointerPending {
-    pub(crate) result: Mutex<Option<(i16, i16)>>,
-    pub(crate) condvar: Condvar,
+/// `module` is the [`super::modules::X11Module::name`] of the extension that
+/// injected it; `kind` is that module's own discriminator. The pipeline drops
+/// the reply either way, and routes it to the module when one is registered.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct InjectedReply {
+    pub(crate) module: &'static str,
+    pub(crate) kind: u16,
 }
 
 pub(crate) struct X11Conn {
@@ -69,23 +38,11 @@ pub(crate) struct X11Conn {
     pub(crate) server_seq: u16,
     pub(crate) seq_offset: u16,
     pub(crate) offset_transitions: Vec<(u16, u16)>, // (first_wire_seq_affected, offset_to_apply)
-    pub(crate) injected_seqs: HashMap<u16, InjectedType>,
-    pub(crate) net_wm_moveresize: Option<u32>,
-    pub(crate) net_wm: NetWmAtoms,
-    pub(crate) shape_opcode: Option<u8>,
-    pub(crate) xi_opcode: Option<u8>,
+    pub(crate) injected_seqs: HashMap<u16, InjectedReply>,
+    /// Per-connection state owned by extension modules.
+    ext: HashMap<TypeId, Box<dyn Any + Send>>,
+    /// Root window parsed from the server setup; updated from pointer events.
     pub(crate) root_window: u32,
-    pub(crate) root_x: i16,
-    pub(crate) root_y: i16,
-    pub(crate) button: u8,
-    pub(crate) query_pointer_pending: Option<Arc<QueryPointerPending>>,
-    pub(crate) last_button_press: Option<Vec<u8>>,
-    pub(crate) press_accum: Vec<u8>,
-    pub(crate) press_remaining: usize,
-    pub(crate) last_touch_begin: Option<Vec<u8>>,
-    pub(crate) touch_accum: Vec<u8>,
-    pub(crate) touch_remaining: usize,
-    pub(crate) last_gesture: Option<GestureKind>,
     pub(crate) pending_inbound: Vec<u8>,
     // Ancillary data (SCM_RIGHTS) received with bytes that were buffered and
     // have not been forwarded yet. Attached to the first byte the transport
@@ -113,28 +70,42 @@ impl X11Conn {
             seq_offset: 0,
             offset_transitions: vec![(0, 0)],
             injected_seqs: HashMap::new(),
-            net_wm_moveresize: None,
-            net_wm: NetWmAtoms::default(),
-            shape_opcode: None,
-            xi_opcode: None,
+            ext: HashMap::new(),
             root_window: 0,
-            root_x: 0,
-            root_y: 0,
-            button: 1, // Default to Left Click
-            query_pointer_pending: None,
-            last_button_press: None,
-            press_accum: Vec::new(),
-            press_remaining: 0,
-            last_touch_begin: None,
-            touch_accum: Vec::new(),
-            touch_remaining: 0,
-            last_gesture: None,
             pending_inbound: Vec::new(),
             rx_ctrl_bytes: Vec::new(),
             rx_ctrl_fds: Vec::new(),
             tx_ctrl_bytes: Vec::new(),
             tx_ctrl_fds: Vec::new(),
         }
+    }
+
+    /// Record one request injected by `module` and return its server sequence.
+    pub(crate) fn record_injected(&mut self, module: &'static str, kind: u16) -> u16 {
+        self.server_seq = self.server_seq.wrapping_add(1);
+        self.seq_offset = self.seq_offset.wrapping_add(1);
+        self.injected_seqs
+            .insert(self.server_seq, InjectedReply { module, kind });
+        self.server_seq
+    }
+
+    /// Read-only access to module state; initialized by `on_connection_open`.
+    pub(crate) fn ext_ref<T: 'static>(&self) -> Option<&T> {
+        self.ext
+            .get(&TypeId::of::<T>())
+            .and_then(|state| state.downcast_ref())
+    }
+
+    /// Per-connection state for an extension module, created on first use.
+    ///
+    /// One state type per module. The map is dropped with the connection, so
+    /// modules never need a global cleanup step for per-connection state.
+    pub(crate) fn ext_state<T: Default + Send + 'static>(&mut self) -> &mut T {
+        self.ext
+            .entry(TypeId::of::<T>())
+            .or_insert_with(|| Box::new(T::default()))
+            .downcast_mut::<T>()
+            .expect("one state type per extension module")
     }
 
     /// Record `count` requests injected directly to the server.
@@ -146,12 +117,14 @@ impl X11Conn {
     /// ShapeNotify, ...) would be rewritten with a too-small offset, producing
     /// a client-visible sequence greater than the client's own counter and
     /// aborting libX11's `poll_for_event`.
-    pub(crate) fn begin_injected_requests(&mut self, count: u16) {
+    pub(crate) fn begin_injected_requests(&mut self, count: u16, module: &'static str) {
         self.server_seq = self.server_seq.wrapping_add(count);
         self.seq_offset = self.seq_offset.wrapping_add(count);
         for i in 0..count {
-            self.injected_seqs
-                .insert(self.server_seq.wrapping_sub(i), InjectedType::Other);
+            self.injected_seqs.insert(
+                self.server_seq.wrapping_sub(i),
+                InjectedReply { module, kind: 0 },
+            );
         }
 
         let first_injected_seq = self.server_seq.wrapping_sub(count - 1);
@@ -205,10 +178,14 @@ pub(crate) fn is_x11() -> bool {
 pub(crate) fn on_close(fd: RawFd) {
     if let Some(m) = X11_CONNS.get()
         && let Ok(mut map) = m.lock()
-        && let Some(conn) = map.remove(&fd)
     {
-        close_ctrl_fds(conn.rx_ctrl_fds);
-        close_ctrl_fds(conn.tx_ctrl_fds);
+        if let Some(conn) = map.get_mut(&fd) {
+            super::modules::connection_closed(conn);
+        }
+        if let Some(conn) = map.remove(&fd) {
+            close_ctrl_fds(conn.rx_ctrl_fds);
+            close_ctrl_fds(conn.tx_ctrl_fds);
+        }
     }
     if let Some(m) = LAST_ACTIVE_FD.get()
         && let Ok(mut opt) = m.lock()

@@ -7,6 +7,10 @@ use crate::linux::Rect;
 
 use super::super::proxy::sink_for;
 use super::codec::*;
+use super::interfaces::core::{
+    REQ_CREATE_REGION, REQ_REGION_ADD, REQ_REGION_DESTROY, REQ_SET_INPUT_REGION,
+};
+use super::interfaces::xdg_shell::REQ_MOVE;
 use super::state::*;
 
 /// `wl_compositor.create_region(new_id)`.
@@ -61,7 +65,7 @@ fn build_region_requests(
     let mut region_id = 0;
 
     if let Some(rects) = rects {
-        let compositor_id = conn.compositor_id?;
+        let compositor_id = crate::linux::wayland::interfaces::core::compositor(conn).compositor_id?;
         region_id = conn.alloc_injected_id()?;
         requests.push(create_region_request(compositor_id, region_id));
         for rect in rects {
@@ -92,7 +96,7 @@ pub(super) fn region_requests_for_commit(
     conn: &mut WaylandConn,
     wl_surface_id: u32,
 ) -> Option<Vec<Vec<u8>>> {
-    let window_id = conn.surface_ids.get(&wl_surface_id)?.clone();
+    let window_id = crate::linux::wayland::interfaces::core::surfaces(conn).surface_ids.get(&wl_surface_id)?.clone();
 
     // The application thread stores regions; this thread reads and clears the
     // pending one. Holding the lock across both keeps a store from landing in
@@ -229,8 +233,8 @@ pub(super) fn layer_size_requests_for_commit(
     conn: &mut WaylandConn,
     wl_surface_id: u32,
 ) -> Option<Vec<Vec<u8>>> {
-    let (width, height) = conn.layer_sizes.remove(&wl_surface_id)?;
-    let layer_id = conn.wl_to_layer.get(&wl_surface_id).copied()?;
+    let (width, height) = crate::linux::wayland::interfaces::layer_shell::state(conn).layer_sizes.remove(&wl_surface_id)?;
+    let layer_id = crate::linux::wayland::interfaces::layer_shell::state(conn).wl_to_layer.get(&wl_surface_id).copied()?;
     Some(vec![super::layer_shell::set_size(layer_id, width, height)])
 }
 
@@ -264,18 +268,19 @@ pub(super) fn send_xdg_toplevel_move() -> bool {
             return false;
         };
 
-        conn.wl_to_top
+        let xdg = crate::linux::wayland::interfaces::xdg_shell::state_ref(conn);
+        xdg.wl_to_top
             .get(&wl_surf_id)
             .copied()
             .filter(|id| conn.ifaces.get(id) == Some(&Iface::XdgToplevel))
             .or_else(|| {
-                let xdg_id = conn
+                let xdg_id = xdg
                     .xdg_to_wl
                     .iter()
                     .find(|(_, v)| **v == wl_surf_id)
                     .map(|(k, _)| *k);
                 xdg_id.and_then(|xid| {
-                    conn.top_to_xdg
+                    xdg.top_to_xdg
                         .iter()
                         .filter(|(tid, sid)| {
                             **sid == xid && conn.ifaces.get(tid) == Some(&Iface::XdgToplevel)
@@ -305,6 +310,7 @@ pub(super) fn send_xdg_toplevel_move() -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::linux::wayland::interfaces::core::REQ_COMMIT;
     use std::io::Read;
     use std::os::fd::AsRawFd;
     use std::os::fd::RawFd;
@@ -316,7 +322,7 @@ mod tests {
     use crate::linux::Rect;
     use crate::linux::proxy::{SINKS, Sink};
 
-    use super::super::handlers::{Action, Effects, dispatch_request};
+    use crate::linux::wayland::dispatch::{Action, Effects, dispatch_request};
     use super::super::test_support::{request, serial};
     use super::*;
 
@@ -379,8 +385,8 @@ mod tests {
         /// A connection with a compositor and one recycled id to hand out.
         fn with_connection(&self) -> &Self {
             let mut conn = WaylandConn::new();
-            conn.compositor_id = Some(3);
-            conn.stolen_ids.push(50);
+            crate::linux::wayland::interfaces::core::compositor(&mut conn).compositor_id = Some(3);
+            crate::linux::wayland::services::objects::object_state(&mut conn).stolen_ids.push(50);
             CONNS
                 .get_or_init(Default::default)
                 .lock()
@@ -391,7 +397,7 @@ mod tests {
 
         fn with_custom_id(&self, wl_surface_id: u32) -> &Self {
             self.with_conn(|conn| {
-                conn.surface_ids.insert(wl_surface_id, WINDOW.to_string());
+                crate::linux::wayland::interfaces::core::surfaces(conn).surface_ids.insert(wl_surface_id, WINDOW.to_string());
             });
             self
         }
@@ -447,10 +453,10 @@ mod tests {
         let fixture = Fixture::new();
         fixture.with_connection();
         fixture.with_conn(|conn| {
-            conn.wl_to_layer.insert(7, 60);
+            crate::linux::wayland::interfaces::layer_shell::state(conn).wl_to_layer.insert(7, 60);
             conn.ifaces
                 .insert(60, super::super::codec::Iface::ZwlrLayerSurface);
-            conn.layer_sizes.insert(7, (320, 240));
+            crate::linux::wayland::interfaces::layer_shell::state(conn).layer_sizes.insert(7, (320, 240));
         });
 
         let requests = fixture
@@ -459,10 +465,10 @@ mod tests {
         assert_eq!(requests.len(), 1);
         assert_eq!(
             super::super::test_support::header(&requests[0]),
-            (60, super::super::codec::REQ_LAYER_SET_SIZE, 16)
+            (60, super::super::interfaces::layer_shell::REQ_LAYER_SET_SIZE, 16)
         );
         assert!(
-            fixture.with_conn_ref(|conn| conn.layer_sizes.is_empty()),
+            fixture.with_conn_ref(|conn| crate::linux::wayland::interfaces::layer_shell::state(conn).layer_sizes.is_empty()),
             "the size is emitted once"
         );
     }
@@ -505,8 +511,8 @@ mod tests {
         // The id came from the recycled pool and stays owned until the
         // compositor reports it deleted.
         fixture.with_conn(|conn| {
-            assert!(conn.stolen_ids.is_empty());
-            assert!(conn.injected_ids.contains(&50));
+            assert!(crate::linux::wayland::services::objects::object_state(conn).stolen_ids.is_empty());
+            assert!(crate::linux::wayland::services::objects::object_state(conn).injected_ids.contains(&50));
         });
     }
 
@@ -549,7 +555,7 @@ mod tests {
         assert!(
             fixture
                 .with_conn_ref(|conn| {
-                    conn.surface_ids.clear();
+                    crate::linux::wayland::interfaces::core::surfaces(conn).surface_ids.clear();
                     region_requests_for_commit(conn, 7)
                 })
                 .is_none(),
@@ -592,7 +598,7 @@ mod tests {
         let fixture = Fixture::new();
         fixture.with_connection();
         // No recycled id, so the region object cannot be built.
-        fixture.with_conn(|conn| conn.stolen_ids.clear());
+        fixture.with_conn(|conn| crate::linux::wayland::services::objects::object_state(conn).stolen_ids.clear());
         let rects = [Rect {
             x: 1,
             y: 2,
@@ -609,7 +615,7 @@ mod tests {
         );
 
         // An id comes back; the next commit carries it.
-        fixture.with_conn(|conn| conn.stolen_ids.push(50));
+        fixture.with_conn(|conn| crate::linux::wayland::services::objects::object_state(conn).stolen_ids.push(50));
         assert_eq!(
             fixture.with_conn_ref(|conn| region_requests_for_commit(conn, 7)),
             Some(vec![
@@ -677,7 +683,7 @@ mod tests {
         let _serial = lock_press_state();
         let fixture = Fixture::new();
         fixture.with_connection();
-        fixture.with_conn(|conn| conn.surface_ids.clear());
+        fixture.with_conn(|conn| crate::linux::wayland::interfaces::core::surfaces(conn).surface_ids.clear());
 
         assert!(set_input_region_rects("source-window", None));
         assert!(transfer_input_region("source-window", "replacement-window"));
@@ -691,7 +697,7 @@ mod tests {
 
         // Once it names the surface, the next commit carries the region.
         fixture.with_conn(|conn| {
-            conn.surface_ids.insert(7, "replacement-window".to_string());
+            crate::linux::wayland::interfaces::core::surfaces(conn).surface_ids.insert(7, "replacement-window".to_string());
         });
         assert_eq!(
             fixture.with_conn_ref(|conn| region_requests_for_commit(conn, 7)),
@@ -708,7 +714,7 @@ mod tests {
         let _serial = lock_press_state();
         let fixture = Fixture::new();
         fixture.with_connection();
-        fixture.with_conn(|conn| conn.compositor_id = None);
+        fixture.with_conn(|conn| crate::linux::wayland::interfaces::core::compositor(conn).compositor_id = None);
         let rects = [Rect {
             x: 1,
             y: 2,
@@ -726,7 +732,7 @@ mod tests {
         );
 
         // It is not forgotten: once a compositor is known, a commit carries it.
-        fixture.with_conn(|conn| conn.compositor_id = Some(3));
+        fixture.with_conn(|conn| crate::linux::wayland::interfaces::core::compositor(conn).compositor_id = Some(3));
         assert!(
             fixture
                 .with_conn_ref(|conn| region_requests_for_commit(conn, 7))
@@ -741,7 +747,7 @@ mod tests {
         fixture.with_connection();
         fixture.with_conn(|conn| {
             conn.ifaces.insert(9, Iface::XdgToplevel);
-            conn.wl_to_top.insert(7, 9);
+            crate::linux::wayland::interfaces::xdg_shell::state(conn).wl_to_top.insert(7, 9);
         });
         {
             let mut buttons = LAST_BUTTON.get().unwrap().lock().unwrap();
@@ -771,9 +777,9 @@ mod tests {
         let mut fixture = Fixture::new();
         fixture.with_connection();
         fixture.with_conn(|conn| {
-            conn.xdg_to_wl.insert(20, 7);
-            conn.top_to_xdg.insert(30, 20);
-            conn.top_to_xdg.insert(40, 20);
+            crate::linux::wayland::interfaces::xdg_shell::state(conn).xdg_to_wl.insert(20, 7);
+            crate::linux::wayland::interfaces::xdg_shell::state(conn).top_to_xdg.insert(30, 20);
+            crate::linux::wayland::interfaces::xdg_shell::state(conn).top_to_xdg.insert(40, 20);
             conn.ifaces.insert(30, Iface::XdgToplevel);
             conn.ifaces.insert(40, Iface::XdgToplevel);
         });
@@ -831,7 +837,7 @@ mod tests {
         }
         fixture.with_conn(|conn| {
             conn.ifaces.insert(7, Iface::WlSurface);
-            conn.wl_to_top.insert(7, 9);
+            crate::linux::wayland::interfaces::xdg_shell::state(conn).wl_to_top.insert(7, 9);
         });
         assert!(!send_xdg_toplevel_move());
 

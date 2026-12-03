@@ -12,8 +12,11 @@ use napi::{
 use napi_derive::napi;
 
 mod proxy;
-mod wayland;
-mod x11;
+
+proxy::api::register_protocols! {
+    wayland => WaylandProtocol,
+    x11 => X11Protocol,
+}
 
 static DISABLE_DISPLAY_SERVER_HOOKS: OnceLock<bool> = OnceLock::new();
 
@@ -509,7 +512,7 @@ pub fn cancel_window_pointer_axis_capture(token: u32) -> bool {
 #[napi_derive::module_init]
 fn main() {
     if !disable_display_server_hooks() {
-        proxy::init_hooks();
+        proxy::init_hooks(builtin_protocols());
     }
 }
 
@@ -526,7 +529,14 @@ static DESTRUCTOR: extern "C" fn() = on_unload;
 
 #[cfg(test)]
 mod tests {
-    use super::{reap_retired_releases, retire_release};
+    use super::{builtin_protocols, reap_retired_releases, retire_release};
+
+    #[test]
+    fn builtin_protocols_are_registered_in_match_priority_order() {
+        let protocols = builtin_protocols();
+        let names: Vec<&str> = protocols.iter().map(|protocol| protocol.name()).collect();
+        assert_eq!(names, ["wayland", "x11"]);
+    }
 
     #[test]
     fn watcher_release_is_deferred_to_the_reaping_thread() {

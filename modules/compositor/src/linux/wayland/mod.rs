@@ -1,9 +1,12 @@
+pub(crate) mod api;
 mod codec;
-mod filter;
-mod handlers;
-mod inject;
-mod layer_shell;
-mod outputs;
+mod dispatch;
+pub(crate) mod interfaces;
+pub(crate) mod inject;
+pub(crate) mod layer_shell;
+pub(crate) mod outputs;
+mod pipeline;
+pub(crate) mod services;
 mod state;
 
 #[cfg(test)]
@@ -13,7 +16,7 @@ use std::os::fd::RawFd;
 
 use crate::linux::Rect;
 
-use super::proxy::{Cmsg, ConnectionHandler, Direction, Filtered, Protocol};
+use super::proxy::api::{Cmsg, ConnectionHandler, Direction, Filtered, Protocol};
 
 pub(super) use layer_shell::{
     ANCHOR_BOTTOM, ANCHOR_LEFT, ANCHOR_RIGHT, ANCHOR_TOP, KEYBOARD_NONE, LAYER_BACKGROUND,
@@ -100,7 +103,7 @@ pub(super) fn validate_layer_window(options: LayerShellOptions) -> bool {
 
 /// Decorate a title with the managed window id the proxy keys windows on.
 pub(super) fn decorate_title(id: &str, title: &str) -> String {
-    codec::decorate_title(id, title)
+    interfaces::xdg_shell::decorate_title(id, title)
 }
 
 /// Register the listener that hears about windows whose layer role was refused.
@@ -200,14 +203,6 @@ pub(super) fn cancel_window_cursor_enter(token: u32) -> bool {
     state::cancel_window_cursor_enter(token)
 }
 
-pub(crate) fn init_state() {
-    state::init_state();
-}
-
-pub(crate) fn clear_state() {
-    state::clear_state();
-}
-
 fn on_new_connection(fd: RawFd) {
     state::IS_WAYLAND.set(true).ok();
     if let Some(m) = state::CONNS.get()
@@ -217,13 +212,25 @@ fn on_new_connection(fd: RawFd) {
     }
 }
 
-// ── Protocol registration ─────────────────────────────────────────────────
+// region: Protocol registration
 
 pub(crate) struct WaylandProtocol;
 
 impl Protocol for WaylandProtocol {
+    fn name(&self) -> &'static str {
+        "wayland"
+    }
+
     fn matches(&self, addr: *const libc::c_void, addrlen: u32) -> bool {
         codec::is_wayland_socket(addr, addrlen)
+    }
+
+    fn init(&self) {
+        state::init_state();
+    }
+
+    fn shutdown(&self) {
+        state::clear_state();
     }
 
     fn spawn(&self, app_fd: RawFd, _real_fd: RawFd) -> Box<dyn ConnectionHandler> {
@@ -238,10 +245,11 @@ struct WaylandHandler {
 
 impl ConnectionHandler for WaylandHandler {
     fn filter(&mut self, dir: Direction, chunk: &[u8], cmsg: Option<Cmsg>) -> Option<Filtered> {
-        filter::filter(self.fd, dir, chunk, cmsg)
+        pipeline::filter(self.fd, dir, chunk, cmsg)
     }
 
     fn on_close(&mut self) {
         state::on_close(self.fd);
     }
 }
+// endregion

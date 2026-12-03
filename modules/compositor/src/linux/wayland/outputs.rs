@@ -11,11 +11,15 @@
 //! object the client bound for that output. The registry is per connection
 //! because global names are scoped to one `wl_display`.
 
-use super::codec::{EVT_SURFACE_ENTER, EVT_SURFACE_LEAVE, WlMessage};
-use super::handlers::Action;
+use super::codec::WlMessage;
+use super::interfaces::core::{
+    EVT_SURFACE_ENTER, EVT_SURFACE_LEAVE, output_state, output_state_ref, surfaces,
+};
+use crate::linux::wayland::dispatch::Action;
 use super::state::WaylandConn;
 
 /// The interface name the compositor advertises an output under.
+#[cfg(test)]
 pub(crate) const INTERFACE: &str = "wl_output";
 
 /// Record an output the compositor advertised.
@@ -24,7 +28,7 @@ pub(crate) const INTERFACE: &str = "wl_output";
 /// Electron reports. Repeating the announcement keeps any objects already
 /// bound; only [`withdrawn`] starts an output over.
 pub(crate) fn advertised(conn: &mut WaylandConn, name: u32) {
-    conn.outputs.entry(name).or_default();
+    output_state(conn).outputs.entry(name).or_default();
 }
 
 /// Forget an output the compositor withdrew.
@@ -32,7 +36,7 @@ pub(crate) fn advertised(conn: &mut WaylandConn, name: u32) {
 /// The client may still hold `wl_output` objects for it until it destroys
 /// them, but those no longer name an output that can be placed on.
 pub(crate) fn withdrawn(conn: &mut WaylandConn, name: u32) {
-    conn.outputs.remove(&name);
+    output_state(conn).outputs.remove(&name);
 }
 
 /// Remember that the client bound a `wl_output` object for an output.
@@ -40,7 +44,7 @@ pub(crate) fn withdrawn(conn: &mut WaylandConn, name: u32) {
 /// More than one object per output is legal, so every bind is kept until the
 /// object is destroyed.
 pub(crate) fn bound(conn: &mut WaylandConn, name: u32, object_id: u32) {
-    let output = conn.outputs.entry(name).or_default();
+    let output = output_state(conn).outputs.entry(name).or_default();
     if !output.objects.contains(&object_id) {
         output.objects.push(object_id);
     }
@@ -52,11 +56,11 @@ pub(crate) fn bound(conn: &mut WaylandConn, name: u32, object_id: u32) {
 /// with `delete_id`: the id cannot be named in between, and a layer surface
 /// created there would otherwise point at a destroyed object.
 pub(crate) fn destroyed(conn: &mut WaylandConn, object_id: u32) {
-    for output in conn.outputs.values_mut() {
+    for output in output_state(conn).outputs.values_mut() {
         output.objects.retain(|id| *id != object_id);
     }
     // A surface can no longer be reported as being on this output.
-    for outputs in conn.surface_outputs.values_mut() {
+    for outputs in surfaces(conn).surface_outputs.values_mut() {
         outputs.retain(|id| *id != object_id);
     }
 }
@@ -68,16 +72,16 @@ pub(crate) fn on_surface_event(conn: &mut WaylandConn, msg: &WlMessage) -> Actio
     };
     match msg.opcode {
         EVT_SURFACE_ENTER => {
-            let outputs = conn.surface_outputs.entry(msg.object_id).or_default();
+            let outputs = surfaces(conn).surface_outputs.entry(msg.object_id).or_default();
             if !outputs.contains(&output) {
                 outputs.push(output);
             }
         }
         EVT_SURFACE_LEAVE => {
-            if let Some(outputs) = conn.surface_outputs.get_mut(&msg.object_id) {
+            if let Some(outputs) = surfaces(conn).surface_outputs.get_mut(&msg.object_id) {
                 outputs.retain(|id| *id != output);
                 if outputs.is_empty() {
-                    conn.surface_outputs.remove(&msg.object_id);
+                    surfaces(conn).surface_outputs.remove(&msg.object_id);
                 }
             }
         }
@@ -88,7 +92,8 @@ pub(crate) fn on_surface_event(conn: &mut WaylandConn, msg: &WlMessage) -> Actio
 
 /// The `Display.id` an output object was bound for.
 pub(crate) fn display_id_for_object(conn: &WaylandConn, object_id: u32) -> Option<u32> {
-    conn.outputs
+    output_state_ref(conn)
+        .outputs
         .iter()
         .find_map(|(display_id, output)| output.objects.contains(&object_id).then_some(*display_id))
 }
@@ -99,7 +104,7 @@ pub(crate) fn display_id_for_object(conn: &WaylandConn, object_id: u32) -> Optio
 /// output that object was bound for. An object the proxy never recorded (for
 /// example one from before a resync) has no output to name, and is ignored.
 pub(crate) fn named(conn: &mut WaylandConn, object_id: u32, name: &str) {
-    for output in conn.outputs.values_mut() {
+    for output in output_state(conn).outputs.values_mut() {
         if output.objects.contains(&object_id) {
             output.name = Some(name.to_string());
             return;
@@ -112,7 +117,12 @@ pub(crate) fn named(conn: &mut WaylandConn, object_id: u32, name: &str) {
 /// The layer-role conversion consumes this when a policy names an output; the
 /// registry keeps the mapping so that decision has one owner.
 pub(crate) fn object_for(conn: &WaylandConn, display_id: u32) -> Option<u32> {
-    conn.outputs.get(&display_id)?.objects.first().copied()
+    output_state_ref(conn)
+        .outputs
+        .get(&display_id)?
+        .objects
+        .first()
+        .copied()
 }
 
 #[cfg(test)]
@@ -127,7 +137,7 @@ mod tests {
         advertised(&mut conn, 77);
 
         assert!(
-            conn.outputs
+            output_state(&mut conn).outputs
                 .get(&77)
                 .is_some_and(|output| output.objects.is_empty())
         );
@@ -142,7 +152,7 @@ mod tests {
         bound(&mut conn, 77, 900);
 
         assert_eq!(object_for(&conn, 77), Some(900));
-        assert_eq!(conn.outputs[&77].objects, vec![900]);
+        assert_eq!(output_state(&mut conn).outputs[&77].objects, vec![900]);
         assert_eq!(object_for(&conn, 78), None, "another display has none");
     }
 
@@ -156,12 +166,12 @@ mod tests {
 
         named(&mut conn, 900, "DP-1");
 
-        assert_eq!(conn.outputs[&77].name.as_deref(), Some("DP-1"));
-        assert_eq!(conn.outputs[&78].name, None, "another output is untouched");
+        assert_eq!(output_state(&mut conn).outputs[&77].name.as_deref(), Some("DP-1"));
+        assert_eq!(output_state(&mut conn).outputs[&78].name, None, "another output is untouched");
 
         // An object the registry does not know has no output to name.
         named(&mut conn, 999, "unknown");
-        assert_eq!(conn.outputs[&77].name.as_deref(), Some("DP-1"));
+        assert_eq!(output_state(&mut conn).outputs[&77].name.as_deref(), Some("DP-1"));
     }
 
     #[test]
@@ -174,7 +184,7 @@ mod tests {
 
         conn.purge(900);
 
-        assert_eq!(conn.outputs[&77].name.as_deref(), Some("DP-1"));
+        assert_eq!(output_state(&mut conn).outputs[&77].name.as_deref(), Some("DP-1"));
         assert_eq!(object_for(&conn, 77), None);
     }
 
@@ -198,7 +208,7 @@ mod tests {
         bound(&mut conn, 77, 901);
         bound(&mut conn, 77, 900);
 
-        assert_eq!(conn.outputs[&77].objects, vec![900, 901]);
+        assert_eq!(output_state(&mut conn).outputs[&77].objects, vec![900, 901]);
         assert_eq!(object_for(&conn, 77), Some(900), "the first live object");
     }
 
@@ -210,7 +220,7 @@ mod tests {
 
         withdrawn(&mut conn, 77);
 
-        assert!(!conn.outputs.contains_key(&77));
+        assert!(!output_state(&mut conn).outputs.contains_key(&77));
         assert_eq!(object_for(&conn, 77), None);
 
         // A global name is reusable. The new output starts without the objects
@@ -232,13 +242,13 @@ mod tests {
 
         conn.purge(900);
 
-        assert!(conn.outputs.contains_key(&77), "the output is still there");
-        assert_eq!(conn.outputs[&77].objects, vec![901]);
+        assert!(output_state(&mut conn).outputs.contains_key(&77), "the output is still there");
+        assert_eq!(output_state(&mut conn).outputs[&77].objects, vec![901]);
         assert_eq!(object_for(&conn, 77), Some(901));
 
         conn.purge(901);
         assert_eq!(object_for(&conn, 77), None);
-        assert!(conn.outputs.contains_key(&77));
+        assert!(output_state(&mut conn).outputs.contains_key(&77));
     }
 
     #[test]
@@ -249,7 +259,7 @@ mod tests {
 
         conn.reset_tracking();
 
-        assert!(conn.outputs.is_empty());
+        assert!(output_state(&mut conn).outputs.is_empty());
         assert_eq!(object_for(&conn, 77), None);
     }
 }

@@ -1,22 +1,25 @@
+
+// region: Core protocol opcodes and events
+
+pub(crate) const OP_INTERN_ATOM: u8 = 16;
+pub(crate) const OP_CHANGE_PROPERTY: u8 = 18;
+pub(crate) const OP_QUERY_POINTER: u8 = 38;
+pub(crate) const OP_GET_INPUT_FOCUS: u8 = 43;
+pub(crate) const OP_QUERY_EXTENSION: u8 = 98;
+
+pub(crate) const EVENT_BUTTON_PRESS: u8 = 4;
+pub(crate) const EVENT_BUTTON_RELEASE: u8 = 5;
+pub(crate) const EVENT_MOTION_NOTIFY: u8 = 6;
+pub(crate) const EVENT_KEYMAP_NOTIFY: u8 = 11;
+
+pub(crate) const REPLY_CODE: u8 = 1;
+pub(crate) const ERROR_CODE: u8 = 0;
+
+// endregion
+
 use std::{mem, os::fd::RawFd};
 
 use libc::{AF_UNIX, c_void, sa_family_t, sockaddr, sockaddr_un};
-
-// ── XI2 constants ──────────────────────────────────────────────────────────
-
-/// Core `GenericEvent` code carrying XI2 events.
-pub(crate) const XI_GENERIC_EVENT: u8 = 35;
-/// XI2 event types (absolute enum values in the `GenericEvent` evtype field).
-pub(crate) const XI_EV_TOUCH_BEGIN: u16 = 18;
-pub(crate) const XI_EV_TOUCH_END: u16 = 20;
-/// XI2 extension request opcodes (second byte after the XI major opcode).
-/// XIAllowTouchEvents (XI 2.2) reuses the XIAllowEvents request with the
-/// extended `xXI2_2AllowEventsReq` body; there is no separate opcode.
-pub(crate) const XI_ALLOW_EVENTS: u8 = 53;
-/// XIAllowTouchEvents event modes (`mode` field of `xXI2_2AllowEventsReq`).
-/// (XIAsyncDevice=0 … XISyncPair=5, XIAcceptTouch=6.) Reject hands the
-/// sequence over to core-pointer emulation.
-pub(crate) const XI_REJECT_TOUCH: u32 = 7;
 
 pub(crate) fn checked_word_len(words: usize) -> Option<usize> {
     words.checked_mul(4)

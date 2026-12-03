@@ -9,14 +9,19 @@
 //! or dropped instead of being forwarded. Nothing here binds a global or
 //! decides a role; that is [`super::conversion`]'s job.
 
-use super::super::codec::{
-    DECORATION_CLIENT_SIDE, EVT_LAYER_CLOSED, EVT_LAYER_CONFIGURE, Iface, REQ_ACK_CONFIGURE,
-    REQ_DECORATION_DESTROY, REQ_DESTROY, REQ_GET_POPUP, REQ_GET_TOPLEVEL, REQ_SET_TITLE,
-    REQ_SET_WINDOW_GEOMETRY, WlMessage,
+use super::super::codec::WlMessage;
+use super::super::interfaces::Iface;
+use super::super::interfaces::decoration::{
+    DECORATION_CLIENT_SIDE, REQ_DECORATION_DESTROY,
+};
+use super::super::interfaces::layer_shell::{EVT_LAYER_CLOSED, EVT_LAYER_CONFIGURE};
+use super::super::interfaces::xdg_shell::{
+    REQ_ACK_CONFIGURE, REQ_DESTROY, REQ_GET_POPUP, REQ_GET_TOPLEVEL, REQ_SET_TITLE,
+    REQ_SET_WINDOW_GEOMETRY,
 };
 use super::super::layer_shell;
 use super::super::state::WaylandConn;
-use super::{Action, Effects};
+use crate::linux::wayland::dispatch::{Action, Effects};
 
 /// Requests from a client that still believes its window is an `xdg_toplevel`.
 ///
@@ -36,7 +41,7 @@ pub(crate) fn on_client_toplevel_request(
         REQ_SET_TITLE => {
             // The smuggled window id still has to be captured, but a title has
             // no meaning for a layer surface.
-            let _ = super::title::on_set_title(None, conn, msg, fx);
+            let _ = crate::linux::wayland::interfaces::xdg_shell::title::on_set_title(None, conn, msg, fx);
             Action::Suppress
         }
         _ => Action::Suppress,
@@ -64,7 +69,7 @@ pub(crate) fn on_client_xdg_surface_request(conn: &mut WaylandConn, msg: &WlMess
             let Some(serial) = msg.u32_arg(8) else {
                 return Action::Suppress;
             };
-            let Some(layer_id) = conn.xdg_to_layer.get(&msg.object_id).copied() else {
+            let Some(layer_id) = crate::linux::wayland::interfaces::layer_shell::state(conn).xdg_to_layer.get(&msg.object_id).copied() else {
                 return Action::Suppress;
             };
             Action::Replace(vec![layer_shell::ack_configure(layer_id, serial)])
@@ -72,7 +77,7 @@ pub(crate) fn on_client_xdg_surface_request(conn: &mut WaylandConn, msg: &WlMess
         REQ_GET_POPUP => {
             let (Some(popup_id), Some(layer_id)) = (
                 msg.u32_arg(8),
-                conn.xdg_to_layer.get(&msg.object_id).copied(),
+                crate::linux::wayland::interfaces::layer_shell::state(conn).xdg_to_layer.get(&msg.object_id).copied(),
             ) else {
                 return Action::Suppress;
             };
@@ -100,23 +105,23 @@ pub(crate) fn on_reserved_id_request(conn: &mut WaylandConn, msg: &WlMessage) ->
         // Every table that answered for the client's object goes with it, or a
         // later object under the same id would be misread.
         conn.ifaces.remove(&id);
-        conn.xdg_to_wl.remove(&id);
+        crate::linux::wayland::interfaces::xdg_shell::state(conn).xdg_to_wl.remove(&id);
         // Except the layer surface that stands in for a converted window: it is
         // destroyed by the toplevel's own destroy, which the client sends first
         // but is not obliged to.
-        conn.xdg_to_layer.remove(&id);
+        crate::linux::wayland::interfaces::layer_shell::state(conn).xdg_to_layer.remove(&id);
 
         // The callback that reserved the id is the compositor's to finish with,
         // and it may not have answered yet. Its own `delete_id` is passed on to
         // the client as the release when it arrives; if it already has, that
         // answer was held back and the client is told now.
-        let Some(reservation) = conn.reservations.get_mut(&id) else {
+        let Some(reservation) = crate::linux::wayland::services::objects::object_state(conn).reservations.get_mut(&id) else {
             return Action::Suppress;
         };
         reservation.client_done = true;
         if reservation.callback_done {
-            conn.reservations.remove(&id);
-            conn.pending_to_client.push(layer_shell::delete_id(id));
+            crate::linux::wayland::services::objects::object_state(conn).reservations.remove(&id);
+            crate::linux::wayland::services::role::role_state(conn).pending_to_client.push(layer_shell::delete_id(id));
         }
         // The callback's events stay hidden either way, until it has answered.
     }
@@ -134,7 +139,7 @@ pub(crate) fn on_layer_event(conn: &mut WaylandConn, msg: &WlMessage) -> Action 
             else {
                 return Action::Suppress;
             };
-            let Some(layer) = conn.layer_windows.get(&msg.object_id) else {
+            let Some(layer) = crate::linux::wayland::interfaces::layer_shell::state(conn).layer_windows.get(&msg.object_id) else {
                 return Action::Suppress;
             };
             Action::Replace(vec![
@@ -157,17 +162,17 @@ pub(crate) fn on_get_toplevel_decoration(conn: &mut WaylandConn, msg: &WlMessage
     let (Some(decoration_id), Some(toplevel_id)) = (msg.u32_arg(8), msg.u32_arg(12)) else {
         return Action::Suppress;
     };
-    if !conn.layer_windows.contains_key(&toplevel_id)
+    if !crate::linux::wayland::interfaces::layer_shell::state(conn).layer_windows.contains_key(&toplevel_id)
         && conn.ifaces.get(&toplevel_id) != Some(&Iface::XdgPopupShim)
-        && !conn.reservations.contains_key(&toplevel_id)
+        && !crate::linux::wayland::services::objects::object_state(conn).reservations.contains_key(&toplevel_id)
     {
         return Action::Forward;
     }
 
     conn.ifaces
         .insert(decoration_id, Iface::ZxdgToplevelDecoration);
-    conn.injected_ids.insert(decoration_id);
-    conn.pending_to_client
+    crate::linux::wayland::services::objects::object_state(conn).injected_ids.insert(decoration_id);
+    crate::linux::wayland::services::role::role_state(conn).pending_to_client
         .push(layer_shell::decoration_configure(
             decoration_id,
             DECORATION_CLIENT_SIDE,
@@ -186,9 +191,9 @@ pub(crate) fn on_get_toplevel_decoration(conn: &mut WaylandConn, msg: &WlMessage
 pub(crate) fn on_set_icon(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
     match msg.u32_arg(8) {
         Some(toplevel_id)
-            if conn.layer_windows.contains_key(&toplevel_id)
+            if crate::linux::wayland::interfaces::layer_shell::state(conn).layer_windows.contains_key(&toplevel_id)
                 || conn.ifaces.get(&toplevel_id) == Some(&Iface::XdgPopupShim)
-                || conn.reservations.contains_key(&toplevel_id) =>
+                || crate::linux::wayland::services::objects::object_state(conn).reservations.contains_key(&toplevel_id) =>
         {
             Action::Suppress
         }
@@ -203,7 +208,7 @@ pub(crate) fn on_set_icon(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
 /// put a compositor-side resource where the client expects its decoration.
 pub(crate) fn on_decoration_object_request(conn: &mut WaylandConn, msg: &WlMessage) -> Action {
     if msg.opcode == REQ_DECORATION_DESTROY {
-        conn.injected_ids.remove(&msg.object_id);
+        crate::linux::wayland::services::objects::object_state(conn).injected_ids.remove(&msg.object_id);
         conn.purge(msg.object_id);
     }
     Action::Suppress
@@ -211,12 +216,18 @@ pub(crate) fn on_decoration_object_request(conn: &mut WaylandConn, msg: &WlMessa
 
 #[cfg(test)]
 mod tests {
-    use super::super::super::codec::{
-        DECORATION_CLIENT_SIDE, EVT_DECORATION_CONFIGURE, EVT_LAYER_CLOSED, EVT_LAYER_CONFIGURE,
-        EVT_TOPLEVEL_CLOSE, EVT_TOPLEVEL_CONFIGURE, REQ_ACK_CONFIGURE, REQ_DECORATION_DESTROY,
-        REQ_DESTROY, REQ_GET_POPUP, REQ_GET_TOPLEVEL_DECORATION, REQ_LAYER_ACK_CONFIGURE,
-        REQ_LAYER_DESTROY, REQ_LAYER_GET_POPUP, REQ_MOVE, REQ_SET_ICON, REQ_SET_TITLE,
-        REQ_SET_WINDOW_GEOMETRY, decorate_title,
+    use super::super::super::interfaces::decoration::{
+        DECORATION_CLIENT_SIDE, EVT_DECORATION_CONFIGURE, REQ_DECORATION_DESTROY,
+        REQ_GET_TOPLEVEL_DECORATION,
+    };
+    use super::super::super::interfaces::layer_shell::{
+        EVT_LAYER_CLOSED, EVT_LAYER_CONFIGURE, REQ_LAYER_ACK_CONFIGURE, REQ_LAYER_DESTROY,
+        REQ_LAYER_GET_POPUP,
+    };
+    use super::super::super::interfaces::toplevel_icon::REQ_SET_ICON;
+    use super::super::super::interfaces::xdg_shell::{
+        EVT_TOPLEVEL_CLOSE, EVT_TOPLEVEL_CONFIGURE, REQ_ACK_CONFIGURE, REQ_DESTROY, REQ_GET_POPUP,
+        REQ_MOVE, REQ_SET_TITLE, REQ_SET_WINDOW_GEOMETRY, decorate_title,
     };
     use super::super::super::test_support::{
         fixture, header, message, options, replaced, u32_at, wl_string, word,
@@ -247,7 +258,7 @@ mod tests {
         );
         assert!(matches!(action, Action::Suppress));
         assert_eq!(
-            conn.surface_ids.get(&10).map(String::as_str),
+            crate::linux::wayland::interfaces::core::surfaces(&mut conn).surface_ids.get(&10).map(String::as_str),
             Some("layer-window-99"),
             "id resolved to the surface"
         );
@@ -269,8 +280,8 @@ mod tests {
         ));
         assert_eq!(messages.len(), 1);
         assert_eq!(header(&messages[0]), (30, REQ_LAYER_DESTROY, 8));
-        assert!(!conn.layer_windows.contains_key(&30));
-        assert!(conn.wl_to_layer.is_empty());
+        assert!(!crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.contains_key(&30));
+        assert!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).wl_to_layer.is_empty());
     }
 
     #[test]
@@ -323,15 +334,15 @@ mod tests {
         // client is waiting for.
         let action = on_client_xdg_surface_request(&mut conn, &message(20, REQ_DESTROY, &[]));
         assert!(matches!(action, Action::Suppress), "no reservation yet");
-        assert!(conn.pending_to_client.is_empty());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_to_client.is_empty());
 
-        conn.reservations
+        crate::linux::wayland::services::objects::object_state(&mut conn).reservations
             .insert(20, crate::linux::wayland::state::Reservation::default());
-        conn.reservations.get_mut(&20).unwrap().callback_done = true;
+        crate::linux::wayland::services::objects::object_state(&mut conn).reservations.get_mut(&20).unwrap().callback_done = true;
         let action = on_client_xdg_surface_request(&mut conn, &message(20, REQ_DESTROY, &[]));
         assert!(matches!(action, Action::Suppress));
-        assert_eq!(conn.pending_to_client.len(), 1);
-        assert!(!conn.reservations.contains_key(&20));
+        assert_eq!(crate::linux::wayland::services::role::role_state(&mut conn).pending_to_client.len(), 1);
+        assert!(!crate::linux::wayland::services::objects::object_state(&mut conn).reservations.contains_key(&20));
     }
 
     #[test]
@@ -380,14 +391,14 @@ mod tests {
         assert_eq!(messages.len(), 1);
         assert_eq!(header(&messages[0]), (1, 0, 12), "wl_display.sync");
         assert_eq!(u32_at(&messages[0], 8), 60);
-        assert!(conn.injected_ids.contains(&60));
+        assert!(crate::linux::wayland::services::objects::object_state(&mut conn).injected_ids.contains(&60));
         assert_eq!(conn.ifaces.get(&60), Some(&Iface::ZxdgToplevelDecoration));
         assert_eq!(
-            conn.pending_to_client.len(),
+            crate::linux::wayland::services::role::role_state(&mut conn).pending_to_client.len(),
             1,
             "the client is owed an answer"
         );
-        let event = &conn.pending_to_client[0];
+        let event = &crate::linux::wayland::services::role::role_state(&mut conn).pending_to_client[0];
         assert_eq!(header(event), (60, EVT_DECORATION_CONFIGURE, 12));
         assert_eq!(u32_at(event, 8), DECORATION_CLIENT_SIDE);
     }
@@ -402,7 +413,7 @@ mod tests {
             on_get_toplevel_decoration(&mut conn, &message(9, REQ_GET_TOPLEVEL_DECORATION, &body));
 
         assert!(matches!(action, Action::Forward));
-        assert!(conn.pending_to_client.is_empty());
+        assert!(crate::linux::wayland::services::role::role_state(&mut conn).pending_to_client.is_empty());
     }
 
     #[test]
