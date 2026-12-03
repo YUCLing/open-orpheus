@@ -309,6 +309,14 @@ dbus-run-session -- pnpm test:native   # when you need the D-Bus integration spe
 
 The specs load the compiled `.node` addon, so build it first. `build:native-tests` produces a debug build; `pnpm build:modules` restores the release build. The D-Bus specs skip automatically when no session bus is available.
 
+You can also collect Rust coverage for the native modules (requires `cargo-llvm-cov` and `llvm-tools-preview`):
+
+```sh
+pnpm coverage:native   # writes coverage/native/lcov.info
+```
+
+It rebuilds the addons with coverage instrumentation and runs the native suite; on Linux the D-Bus specs run under a session bus automatically. CI uploads each platform's lcov next to the `cargo llvm-cov nextest` report under Codecov's `rust` flag.
+
 ### End-to-end Tests
 
 ```sh

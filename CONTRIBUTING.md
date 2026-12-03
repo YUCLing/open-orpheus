@@ -309,6 +309,14 @@ dbus-run-session -- pnpm test:native   # 需要 D-Bus 集成用例时
 
 用例直接加载编译后的 `.node` 插件，所以必须先构建。`build:native-tests` 产出 debug 构建；`pnpm build:modules` 可恢复发布构建。没有 session bus 时 D-Bus 用例会自动跳过。
 
+也可以收集原生模块的 Rust 覆盖率（需要 `cargo-llvm-cov` 与 `llvm-tools-preview`）：
+
+```sh
+pnpm coverage:native   # 生成 coverage/native/lcov.info
+```
+
+该命令会以插桩方式重新构建 addon 并运行原生用例；Linux 下会自动在 session bus 中运行 D-Bus 用例。CI 会把各平台的 lcov 与 `cargo llvm-cov nextest` 的报告一起上传到 Codecov 的 `rust` flag。
+
 ### 端到端测试
 
 ```sh
