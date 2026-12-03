@@ -2,7 +2,7 @@ import { BrowserWindow, clipboard, nativeImage } from "electron";
 import path from "node:path";
 import os from "node:os";
 
-import { DesktopEnvironment, dragWindow, getDesktopEnvironment } from "@open-orpheus/window";
+import { DesktopEnvironment, dragWindow } from "@open-orpheus/window";
 
 import { SETTINGS } from "@shared/settings";
 import type { AppMenuItem } from "@shared/types/menu";
@@ -18,11 +18,12 @@ import AppMenu from "../menu";
 import { registerGlobalShortcut, unregisterGlobalShortcut } from "../shortcuts";
 import * as settings from "../settings";
 import { LifecycleState, setLifecycleState } from "../lifecycle";
+import { desktopEnvironment } from "../util/platform";
 import showManageWindow from "../windows/manage";
 import MusicDesktopWindow from "../windows/music-desktop";
 
 function shouldApplyScaleFactor() {
-  const de = getDesktopEnvironment();
+  const de = desktopEnvironment();
   return (
     de === DesktopEnvironment.Windows ||
     de === DesktopEnvironment.Darwin ||

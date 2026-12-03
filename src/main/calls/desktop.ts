@@ -1,4 +1,6 @@
-import { DesktopEnvironment, getDesktopEnvironment, layerShellVersion } from "@open-orpheus/window";
+import { DesktopEnvironment, layerShellVersion } from "@open-orpheus/window";
+
+import { desktopEnvironment } from "../util/platform";
 
 import { registerCallHandler } from "../calls";
 import { registerShutdownTask } from "../lifecycle";
@@ -33,7 +35,7 @@ registerCallHandler<
     support:
       layerShellVersion() !== null ||
       [DesktopEnvironment.X11, DesktopEnvironment.Windows, DesktopEnvironment.Darwin].includes(
-        getDesktopEnvironment()
+        desktopEnvironment()
       ),
   },
 ]);

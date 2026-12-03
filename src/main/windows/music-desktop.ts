@@ -3,13 +3,13 @@ import { join } from "node:path";
 import { Display, screen } from "electron";
 import {
   DesktopEnvironment,
-  getDesktopEnvironment,
   LayerShellLayer,
   LayerShellOptions,
   setWindowAsBackground,
 } from "@open-orpheus/window";
 
 import { ManagedWindow } from "../window";
+import { desktopEnvironment } from "../util/platform";
 import { isAppUrl } from "../util/url";
 
 export default class MusicDesktopWindow extends ManagedWindow {
@@ -74,7 +74,7 @@ export default class MusicDesktopWindow extends ManagedWindow {
 
   private updateBounds() {
     const wnd = this.window;
-    const de = getDesktopEnvironment();
+    const de = desktopEnvironment();
     if (
       !wnd ||
       ![DesktopEnvironment.X11, DesktopEnvironment.Windows, DesktopEnvironment.Darwin].includes(de)

@@ -179,8 +179,8 @@ export function registerShutdownFinalizer(finalizer: ShutdownFinalizer): void {
 /**
  * Flush the log transport's buffer.
  *
- * Loaded lazily so that importing this module (which `window.ts` and several
- * unit tests do) does not evaluate the pino transport.
+ * Loaded lazily so that importing this module (which the window bootstrap and
+ * several unit tests do) does not evaluate the pino transport.
  */
 async function flushLogBuffer(): Promise<void> {
   try {

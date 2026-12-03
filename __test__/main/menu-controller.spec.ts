@@ -222,10 +222,10 @@ vi.mock("@open-orpheus/window", () => ({
 }));
 
 vi.mock("../../src/main/window", () => ({
+  layerShellVersion: () => mocks.layerVersion,
   ManagedWindow: {
     fromBrowserWindow: () => ({ id: "parent-1" }),
     fromId: () => ({ window: mocks.parentWindow }),
-    layerShellVersion: () => mocks.layerVersion,
   },
   BaseWindowManagedWindow: mocks.BaseWindowManagedWindow,
   LayerCaptureWindow: mocks.LayerCaptureWindow,

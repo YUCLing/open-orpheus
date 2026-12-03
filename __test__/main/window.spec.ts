@@ -30,7 +30,7 @@ const hoisted = vi.hoisted(() => {
   /**
    * Module-init registrations are captured in plain state rather than in mock
    * call history: Vitest clears every mock before each test, which would
-   * otherwise wipe what `src/main/window.ts` registered when it was imported.
+   * otherwise wipe what `src/main/window/bootstrap.ts` registered on import.
    */
   const layerShellRefusedCallbacks: unknown[] = [];
   const appOnCalls: Array<[string, unknown]> = [];
@@ -248,7 +248,14 @@ vi.mock("electron", () => {
   };
 });
 
-import { ManagedWindow, OnDemandWindow, switchWindowPolicy } from "../../src/main/window";
+import {
+  layerShellVersion,
+  ManagedWindow,
+  OnDemandWindow,
+  switchWindowPolicy,
+} from "../../src/main/window";
+// Application-wide hooks live outside the barrel so the classes stay importable.
+import "../../src/main/window/bootstrap";
 import { LayerShellLayer } from "@open-orpheus/window";
 import type AppMenu from "../../src/main/menu";
 
@@ -343,7 +350,7 @@ describe("window ownership", () => {
     const offenders: string[] = [];
 
     for (const file of await collectSourceFiles(src)) {
-      if (file.endsWith(join("main", "window.ts"))) continue;
+      if (file.endsWith(join("main", "window", "managed", "ManagedWindow.ts"))) continue;
       const text = await readFile(file, "utf8");
       if (/\bnew BrowserWindow\b/.test(text)) {
         offenders.push(file.slice(src.length));
@@ -351,6 +358,14 @@ describe("window ownership", () => {
     }
 
     expect(offenders).toEqual([]);
+  });
+
+  it("wires the window hooks from the entrypoint", async () => {
+    // Importing the barrel is side-effect free, so the application hooks are
+    // only registered because the entrypoint imports the bootstrap module.
+    const entry = await readFile(join(import.meta.dirname, "../../src/main.ts"), "utf8");
+
+    expect(entry).toMatch(/^import "\.\/main\/window\/bootstrap";$/m);
   });
 
   it("does not touch the settings emitter while the module is evaluated", async () => {
@@ -976,11 +991,11 @@ describe("ManagedWindow layer shell", () => {
   });
 
   it("reports the layer-shell version only on Wayland", () => {
-    expect(ManagedWindow.layerShellVersion()).toBe(5);
+    expect(layerShellVersion()).toBe(5);
 
     hoisted.desktop.mockReturnValue(X11);
 
-    expect(ManagedWindow.layerShellVersion()).toBeNull();
+    expect(layerShellVersion()).toBeNull();
   });
 });
 
