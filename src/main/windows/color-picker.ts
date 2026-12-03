@@ -10,7 +10,8 @@ class ColorPickerWindow extends ManagedWindow {
   constructor(
     callback: (value: Color | null) => void,
     initial?: `#${string}`,
-    parent?: BrowserWindow
+    parent?: BrowserWindow,
+    oncolorchange?: (value: Color) => void
   ) {
     super();
     const wnd = this.createBrowserWindow({
@@ -19,6 +20,8 @@ class ColorPickerWindow extends ManagedWindow {
       minWidth: 300 + 16 * 2,
       height: 500,
       resizable: false,
+      // Hidden until the first `onColorChange`; no fallback.
+      show: false,
       parent,
       webPreferences: {
         partition: "open-orpheus",
@@ -27,8 +30,20 @@ class ColorPickerWindow extends ManagedWindow {
     });
     this.hideMenuBar();
     let finished = false;
+    let revealed = false;
     mountIpcHandlers<ColorPickerContract>(wnd.webContents, "picker", {
       initialValue: async () => initial ?? "#ffffff",
+      onColorChange: async (event, value) => {
+        if (finished) return;
+        if (!revealed) {
+          // The window appears only after the renderer reports its initial
+          // color. It cannot fail or time out; if it never happens, the GUI is
+          // seriously broken.
+          revealed = true;
+          void this.show();
+        }
+        oncolorchange?.(value);
+      },
       save: async (event, value) => {
         if (finished) return;
         callback(value);
@@ -45,8 +60,13 @@ class ColorPickerWindow extends ManagedWindow {
   }
 }
 
-export default async function pickColor(initial?: `#${string}`, parent?: BrowserWindow) {
+export default async function pickColor(
+  initial?: `#${string}`,
+  parent?: BrowserWindow,
+  oncolorchange?: (value: Color) => void
+) {
   return await new Promise<Color | null>((resolve) => {
-    void new ColorPickerWindow(resolve, initial, parent).show();
+    // The window reveals itself once the renderer reports its initial color.
+    new ColorPickerWindow(resolve, initial, parent, oncolorchange);
   });
 }

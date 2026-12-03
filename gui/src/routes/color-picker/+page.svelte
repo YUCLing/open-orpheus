@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getBridge } from "$lib/bridge";
-  import type { ColorPickerContract } from "@shared/contracts/color-picker-api";
+  import type { Color, ColorPickerContract } from "@shared/contracts/color-picker-api";
   import iro from "@jaames/iro";
   import { onMount } from "svelte";
   import { Input } from "$lib/components/ui/input";
@@ -28,14 +28,29 @@
     iroPicker.color.hexString = hexColor;
   }
 
+  function toColor(value: iro.Color): Color {
+    return {
+      hexString: value.hexString as `#${string}`,
+      rgb: value.rgb,
+      hsl: value.hsl,
+    };
+  }
+
   onMount(async () => {
     const picker = (iroPicker = iro.ColorPicker(iroContainer!, {
       color: await api.initialValue(),
     }));
+    const report = (value: iro.Color) => {
+      void api.onColorChange(toColor(value));
+    };
     picker.on("color:change", (value: iro.Color) => {
       hexColor = value.hexString;
+      report(value);
     });
     hexColor = picker.color.hexString;
+    // iro does not emit `color:change` for the constructor color, so report it
+    // explicitly: main relies on this first event as the initial color.
+    report(picker.color);
   });
 </script>
 
@@ -52,11 +67,7 @@
         applyNow();
         const clr = iroPicker?.color;
         if (!clr) return;
-        api.save({
-          hexString: clr.hexString as `#${string}`,
-          rgb: clr.rgb,
-          hsl: clr.hsl,
-        });
+        api.save(toColor(clr));
       }}>确定</Button
     >
   </div>

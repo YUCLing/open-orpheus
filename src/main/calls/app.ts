@@ -20,7 +20,7 @@ import { DawnEntry, setStatisEndpoint, statisV2 } from "../dawn";
 import globalLogger from "../logger";
 import { parseLocalFile, parseMoveRun, parseWebCommand, raceArgument } from "../arguments";
 import pickColor from "@main/windows/color-picker";
-import { hexToRgb } from "@main/util/color";
+import type { Color } from "@shared/contracts/color-picker-api";
 
 registerCallHandler<string[], void>("app.log", (_ev, ...args) => {
   const raw = args.map((v) => String(v)).join(" ");
@@ -409,13 +409,19 @@ registerCallHandler<[string, string], void>("app.chooseColor", (event, type, ini
   const wc = event.sender;
   if (wc.isDestroyed()) return;
   void (async () => {
+    let firstColor: Color | undefined;
     const color = await pickColor(
       initial as `#${string}`,
-      BrowserWindow.fromWebContents(wc) ?? undefined
+      BrowserWindow.fromWebContents(wc) ?? undefined,
+      (value) => {
+        firstColor ??= value;
+      }
     );
-    if (color === null) {
-      const rgb = hexToRgb(initial);
-      sendIfAlive(wc, "channel.call", "app.onchooseColorResult", type, rgb.r, rgb.g, rgb.b);
+    // Cancelling resolves `null`; the first reported change is the initial
+    // color, so it is the value to hand back.
+    const result = color ?? firstColor;
+    if (!result) {
+      globalLogger.warn("Color picker closed before reporting its initial color");
       return;
     }
     sendIfAlive(
@@ -423,9 +429,9 @@ registerCallHandler<[string, string], void>("app.chooseColor", (event, type, ini
       "channel.call",
       "app.onchooseColorResult",
       type,
-      color.rgb.r,
-      color.rgb.g,
-      color.rgb.b
+      result.rgb.r,
+      result.rgb.g,
+      result.rgb.b
     );
   })();
 });
