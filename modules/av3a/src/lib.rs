@@ -294,3 +294,41 @@ fn pcm_frame<'env>(
     result.set("channels", channels)?;
     Ok(result)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    use super::Av3aM4aDecoder;
+
+    fn temp_path(name: &str) -> PathBuf {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .expect("system clock before the Unix epoch")
+            .as_nanos();
+        std::env::temp_dir().join(format!("open-orpheus-av3a-{nanos}-{name}"))
+    }
+
+    #[test]
+    fn missing_file_reports_an_open_error() {
+        let result = Av3aM4aDecoder::new(temp_path("missing.m4a").to_string_lossy().into_owned());
+        let Err(error) = result else {
+            panic!("expected a missing-file error");
+        };
+        assert!(error.to_string().contains("cannot open"), "{error}");
+    }
+
+    #[test]
+    fn invalid_container_reports_an_mp4_error() {
+        let path = temp_path("invalid.m4a");
+        fs::write(&path, b"not an mp4 file").expect("write the fixture");
+        let result = Av3aM4aDecoder::new(path.to_string_lossy().into_owned());
+        let Err(error) = result else {
+            panic!("expected an invalid-container error");
+        };
+        assert!(error.to_string().contains("not an M4A/MP4 file"), "{error}");
+        let _ = fs::remove_file(path);
+    }
+}

@@ -19,3 +19,23 @@ test("module can load", async () => {
   expect(typeof window.setWindowPopupPolicy).toBe("function");
   expect(typeof window.supportsNativeWaylandPopup).toBe("function");
 });
+
+test("reports the desktop environment for this platform", async () => {
+  const { getDesktopEnvironment } = await import("../index");
+  const environment = getDesktopEnvironment();
+  if (process.platform === "win32") {
+    expect(environment).toBe(2);
+  } else if (process.platform === "darwin") {
+    expect(environment).toBe(3);
+  } else {
+    expect([0, 1, 4]).toContain(environment);
+  }
+});
+
+test("decorates titles and reports popup capabilities", async () => {
+  const { decorateWindowTitle, getPopupCapability, supportsNativeWaylandPopup } =
+    await import("../index");
+  expect(decorateWindowTitle("window-id", "A title")).toContain("A title");
+  expect(typeof supportsNativeWaylandPopup()).toBe("boolean");
+  expect(typeof getPopupCapability()).toBe("object");
+});
