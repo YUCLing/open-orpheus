@@ -215,6 +215,7 @@ impl Interface for XdgToplevel {
         let xdg = state(conn);
         xdg.top_to_xdg.remove(&id);
         xdg.wl_to_top.retain(|_, v| *v != id);
+        crate::linux::wayland::interfaces::session_management::forget_toplevel(conn, id);
     }
 }
 

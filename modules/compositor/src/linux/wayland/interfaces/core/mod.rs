@@ -286,6 +286,7 @@ impl Interface for WlSurface {
         crate::linux::wayland::interfaces::core::input(conn).keyboard_focus.retain(|_, surface| *surface != id);
         crate::linux::wayland::interfaces::core::surfaces(conn).surface_outputs.remove(&id);
         crate::linux::wayland::interfaces::layer_shell::state(conn).layer_sizes.remove(&id);
+        crate::linux::wayland::interfaces::session_management::forget_surface(conn, id);
         {
             let xdg = crate::linux::wayland::interfaces::xdg_shell::state(conn);
             xdg.popup_geometries
@@ -307,6 +308,13 @@ impl Interface for WlSurface {
 /// Emit a recorded input region and any runtime layer size immediately before
 /// the commit that adopts them.
 fn on_commit(ctx: &mut Ctx<'_>) -> Action {
+    // The session association is decided at the decorated title, but a title
+    // that arrives after this commit must not attempt to restore a mapped
+    // surface. Recording the commit is what tells the two cases apart.
+    crate::linux::wayland::interfaces::session_management::note_commit(
+        ctx.conn,
+        ctx.msg.object_id,
+    );
     let mut requests =
         inject::layer_size_requests_for_commit(ctx.conn, ctx.msg.object_id).unwrap_or_default();
     if let Some(mut regions) = inject::region_requests_for_commit(ctx.conn, ctx.msg.object_id) {

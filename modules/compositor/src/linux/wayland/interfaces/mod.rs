@@ -179,6 +179,7 @@ wayland_interfaces! {
     layer_shell => [ZwlrLayerShell, ZwlrLayerSurface,],
     decoration => [ZxdgDecorationManager, ZxdgToplevelDecoration,],
     toplevel_icon => [XdgToplevelIconManager,],
+    session_management => [XdgSessionManager, XdgSession, XdgToplevelSession],
 }
 
 #[cfg(test)]

@@ -18,6 +18,17 @@ pub enum LayerShellLayer {
     Overlay,
 }
 
+/// Why the application asks the compositor for a session.
+#[napi(string_enum)]
+pub enum WindowSessionReason {
+    /// A normal application launch. This is the default.
+    Launch,
+    /// The application is recovering from a crash.
+    Recover,
+    /// The application is part of a restored session.
+    SessionRestore,
+}
+
 /// Layer-shell state for a window the application is about to create.
 ///
 /// With an owner, applied only to that managed window; without one, applied to
@@ -256,6 +267,14 @@ pub struct PopupCapability {
     pub reason: Option<String>,
 }
 
+#[napi(object)]
+pub struct WindowSessionCapability {
+    pub supported: bool,
+    /// `"hooks-disabled"`, `"not-wayland"`, `"not-configured"` or
+    /// `"protocol-unavailable"` when unsupported.
+    pub reason: Option<String>,
+}
+
 /// Native popup capability.
 #[napi]
 pub fn get_popup_capability() -> PopupCapability {
@@ -385,4 +404,46 @@ pub fn forget_window_state(window_id: String) -> bool {
 #[napi]
 pub fn validate_layer_shell_options(options: LayerShellOptions) -> bool {
     crate::linux::validate_layer_window(&options)
+}
+
+/// Configure the stable session id used by `xdg-session-management`.
+///
+/// The application generates and persists the id, then sets it here before its
+/// first managed window exists. The proxy creates the compositor-side session
+/// lazily, when the first named toplevel is about to be committed, and reuses
+/// it for every later window.
+///
+/// `supported` is reported separately by [`get_window_session_capability`]; a
+/// compositor that does not advertise the protocol simply never gets the
+/// requests.
+#[napi]
+pub fn configure_window_session(session_id: String, reason: Option<WindowSessionReason>) -> bool {
+    let reason = match reason {
+        Some(WindowSessionReason::Recover) => 2,
+        Some(WindowSessionReason::SessionRestore) => 3,
+        _ => 1,
+    };
+    crate::linux::configure_window_session(&session_id, reason)
+}
+
+/// Register (or clear) the stable session name of a managed window.
+///
+/// The name is consulted once, when the decorated title names the window's
+/// toplevel. It must be unique per session; the proxy appends the managed
+/// window id when a name is used again, so a re-created window can still be
+/// tracked without colliding with the previous incarnation.
+#[napi]
+pub fn set_window_session_name(window_id: String, name: Option<String>) -> bool {
+    crate::linux::set_window_session_name(&window_id, name.as_deref())
+}
+
+/// Whether `xdg-session-management` can be used for window placement.
+///
+/// This answers for protocol availability only. A compositor is free to
+/// persist only part of a window's state, so `supported` does not guarantee
+/// that a position is restored.
+#[napi]
+pub fn get_window_session_capability() -> WindowSessionCapability {
+    let (supported, reason) = crate::linux::window_session_capability();
+    WindowSessionCapability { supported, reason }
 }

@@ -1604,6 +1604,7 @@ pub(crate) fn on_close(fd: RawFd) {
     {
         map.remove(&fd);
     }
+    crate::linux::wayland::interfaces::session_management::connection_closed(fd);
     clear_runtime_state_for_fd(fd);
     clear_stream_state_for_fd(fd);
 }
