@@ -1,12 +1,23 @@
-import { BrowserWindow } from "electron";
-import type { BaseWindow } from "electron";
+import type { BaseWindow, BrowserWindow } from "electron";
 
 import type { AnyManagedWindow, BrowserManagedWindow } from "./managed/ManagedWindow";
 import { forgetWindowState } from "./native";
 
-/** One wrapper per window: a window is never wrapped twice. */
-const browserManagedWindowMap = new WeakMap<BrowserWindow, BrowserManagedWindow>();
-const baseWindowManagedMap = new WeakMap<BaseWindow, AnyManagedWindow>();
+/**
+ * The window each wrapper owns, and the wrapper that owns each window.
+ *
+ * Deliberately strong, in both directions: Electron collects a window once no
+ * JavaScript reference to it remains, and the window then disappears — so a
+ * bound wrapper has to root its window until the window closes, and the window
+ * has to root its wrapper so `fromBrowserWindow` keeps working for windows this
+ * module did not create. Nothing else in the application is required to hold a
+ * window (the `chrome://gpu` info window and `winhelper.launchWindow` do not).
+ *
+ * The entry is the binding's lifetime: added when a wrapper binds a window,
+ * removed when it releases it, which is the only place a managed window is
+ * allowed to go away.
+ */
+const managedWindowsByWindow = new Map<BrowserWindow | BaseWindow, AnyManagedWindow>();
 
 /**
  * Names managed windows for the native layer.
@@ -45,29 +56,30 @@ export function trackManagedWindow(managed: AnyManagedWindow): void {
   finalizationRegistry.register(managed, { ref, id: managed.id });
 }
 
-/** Record that `managed` owns `wnd`. */
+/**
+ * Record that `managed` owns `wnd`, rooting both for as long as the binding
+ * lives.
+ *
+ * The window is keyed out of the binding, never out of a weak map: a window
+ * with no remaining reference is collected, and a collected window closes.
+ */
 export function associateWindow(managed: AnyManagedWindow, wnd: BrowserWindow | BaseWindow): void {
-  if (wnd instanceof BrowserWindow)
-    browserManagedWindowMap.set(wnd, managed as BrowserManagedWindow);
-  else baseWindowManagedMap.set(wnd, managed);
+  managedWindowsByWindow.set(wnd, managed);
 }
 
-/** Forget a binding that is being released. */
+/** Release the binding, letting both the wrapper and the window be collected. */
 export function dissociateWindow(wnd: BrowserWindow | BaseWindow): void {
-  if (wnd instanceof BrowserWindow) browserManagedWindowMap.delete(wnd);
-  else baseWindowManagedMap.delete(wnd);
+  managedWindowsByWindow.delete(wnd);
 }
 
 /** Whether `wnd` is already wrapped, so it is not wrapped a second time. */
 export function isWindowManaged(wnd: BrowserWindow | BaseWindow): boolean {
-  return wnd instanceof BrowserWindow
-    ? browserManagedWindowMap.has(wnd)
-    : baseWindowManagedMap.has(wnd);
+  return managedWindowsByWindow.has(wnd);
 }
 
 /** The wrapper that owns `wnd`, when one does. */
 export function managedBrowserWindowFor(wnd: BrowserWindow): BrowserManagedWindow | undefined {
-  return browserManagedWindowMap.get(wnd);
+  return managedWindowsByWindow.get(wnd) as BrowserManagedWindow | undefined;
 }
 
 /** The wrapper the native layer knows as `id`. */
