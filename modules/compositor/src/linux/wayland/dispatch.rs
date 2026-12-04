@@ -32,7 +32,7 @@ pub(crate) fn dispatch_request_inner(
     // A converted window answers to xdg-shell opcodes but must not reach the
     // compositor as xdg-shell.
     if crate::linux::wayland::interfaces::layer_shell::state(conn).layer_windows.contains_key(&msg.object_id) {
-        return shadow::on_client_toplevel_request(conn, msg, fx);
+        return shadow::on_client_toplevel_request(Some(fd), conn, msg, fx);
     }
     if crate::linux::wayland::interfaces::layer_shell::state(conn).xdg_to_layer.contains_key(&msg.object_id) {
         return shadow::on_client_xdg_surface_request(conn, msg);

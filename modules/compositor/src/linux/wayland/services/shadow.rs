@@ -9,6 +9,8 @@
 //! or dropped instead of being forwarded. Nothing here binds a global or
 //! decides a role; that is [`super::conversion`]'s job.
 
+use std::os::fd::RawFd;
+
 use super::super::codec::WlMessage;
 use super::super::interfaces::Iface;
 use super::super::interfaces::decoration::{
@@ -28,7 +30,14 @@ use crate::linux::wayland::dispatch::{Action, Effects};
 /// Every one of them is dropped: the compositor only knows the object as a
 /// layer surface, so forwarding any xdg-toplevel opcode would be misread as a
 /// different layer request (or rejected outright).
+///
+/// `fd` is the connection the request arrived on. It is needed for the title
+/// alone: a decorated title is what names the surface, and anything armed
+/// before that name existed — a first-enter cursor watcher, for one — is
+/// attached here. Without it the watcher stays pending for the surface's whole
+/// life and times out.
 pub(crate) fn on_client_toplevel_request(
+    fd: Option<RawFd>,
     conn: &mut WaylandConn,
     msg: &WlMessage,
     fx: &mut Effects,
@@ -39,9 +48,10 @@ pub(crate) fn on_client_toplevel_request(
             Action::Replace(vec![layer_shell::destroy(msg.object_id)])
         }
         REQ_SET_TITLE => {
-            // The smuggled window id still has to be captured, but a title has
-            // no meaning for a layer surface.
-            let _ = crate::linux::wayland::interfaces::xdg_shell::title::on_set_title(None, conn, msg, fx);
+            // The smuggled window id still has to be captured — and so does
+            // everything that was waiting on that id — but a title has no
+            // meaning for a layer surface.
+            let _ = crate::linux::wayland::interfaces::xdg_shell::title::on_set_title(fd, conn, msg, fx);
             Action::Suppress
         }
         _ => Action::Suppress,
@@ -216,6 +226,11 @@ pub(crate) fn on_decoration_object_request(conn: &mut WaylandConn, msg: &WlMessa
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicU32, Ordering},
+    };
+
     use super::super::super::interfaces::decoration::{
         DECORATION_CLIENT_SIDE, EVT_DECORATION_CONFIGURE, REQ_DECORATION_DESTROY,
         REQ_GET_TOPLEVEL_DECORATION,
@@ -235,6 +250,9 @@ mod tests {
     use super::super::conversion;
     use super::*;
 
+    /// The connection descriptor the requests in these cases arrive on.
+    const FD: RawFd = 96_001;
+
     /// Convert window 30 the way `flush_role` would, for the tests that only
     /// need a converted window to exist.
     fn convert(conn: &mut WaylandConn) -> Vec<Vec<u8>> {
@@ -252,6 +270,7 @@ mod tests {
         let title = decorate_title("layer-window-99", "Real");
         let mut fx = Effects::default();
         let action = on_client_toplevel_request(
+            Some(FD),
             &mut conn,
             &message(30, REQ_SET_TITLE, &wl_string(&title)),
             &mut fx,
@@ -266,6 +285,7 @@ mod tests {
         // Anything else is dropped too: the compositor only knows a layer
         // surface under this id.
         let action = on_client_toplevel_request(
+            Some(FD),
             &mut conn,
             &message(30, REQ_MOVE, &word(1)),
             &mut Effects::default(),
@@ -274,6 +294,7 @@ mod tests {
 
         // Destroying the toplevel destroys the layer surface.
         let messages = replaced(on_client_toplevel_request(
+            Some(FD),
             &mut conn,
             &message(30, REQ_DESTROY, &[]),
             &mut Effects::default(),
@@ -282,6 +303,54 @@ mod tests {
         assert_eq!(header(&messages[0]), (30, REQ_LAYER_DESTROY, 8));
         assert!(!crate::linux::wayland::interfaces::layer_shell::state(&mut conn).layer_windows.contains_key(&30));
         assert!(crate::linux::wayland::interfaces::layer_shell::state(&mut conn).wl_to_layer.is_empty());
+    }
+
+    /// A watcher armed before the surface was named has to be attached when the
+    /// converted window's title finally names it — otherwise it sits in the
+    /// pending map until it times out.
+    #[test]
+    fn a_converted_windows_title_arms_pending_cursor_watchers() {
+        let (_guard, mut conn) = fixture();
+        convert(&mut conn);
+
+        // Armed while the id names nothing yet: the capture window has been
+        // created, its surface is not named.
+        crate::linux::wayland::state::init_state();
+        let fired = Arc::new(AtomicU32::new(0));
+        let counter = Arc::clone(&fired);
+        let token = crate::linux::wayland::state::watch_window_cursor_enter(
+            "layer-window-99",
+            Box::new(move |position| {
+                assert_eq!(position, Some((7, 9)));
+                counter.fetch_add(1, Ordering::Relaxed);
+            }),
+        )
+        .expect("watchable");
+
+        // The title names the surface. It goes through the converted path, whose
+        // handlers swallow the title — but the name still has to release what
+        // was waiting on it.
+        on_client_toplevel_request(
+            Some(FD),
+            &mut conn,
+            &message(
+                30,
+                REQ_SET_TITLE,
+                &wl_string(&decorate_title("layer-window-99", "Real")),
+            ),
+            &mut Effects::default(),
+        );
+
+        crate::linux::wayland::state::fire_first_cursor_enter_watchers(FD, 10, 7, 9);
+        assert_eq!(
+            fired.load(Ordering::Relaxed),
+            1,
+            "the watcher was attached to the named surface"
+        );
+        assert!(
+            !crate::linux::wayland::state::cancel_window_cursor_enter(token),
+            "and it is gone once it fired"
+        );
     }
 
     #[test]
