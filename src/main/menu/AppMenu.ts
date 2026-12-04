@@ -1,13 +1,8 @@
 import type { BrowserWindow } from "electron";
 import Emittery from "emittery";
-import {
-  cancelWindowTouch,
-  captureWindowTouch,
-  DesktopEnvironment,
-  getDesktopEnvironment,
-  getPopupCapability,
-} from "@open-orpheus/window";
-import { ManagedWindow } from "../window";
+import { cancelWindowTouch, captureWindowTouch, getPopupCapability } from "../window/bindings";
+import { layerShellVersion, ManagedWindow } from "../window";
+import { isWayland } from "../util/platform";
 
 import type { AppMenuItem } from "@shared/types/menu";
 import { toError } from "@shared/util";
@@ -229,7 +224,7 @@ export default class AppMenu extends Emittery<AppMenuEvents> {
     parent.once("closed", closed);
     parent.webContents.on("before-mouse-event", dismissOnInput);
 
-    if (getDesktopEnvironment() === DesktopEnvironment.Wayland) {
+    if (isWayland()) {
       const managed = ManagedWindow.fromBrowserWindow(parent);
       if (managed) {
         try {
@@ -287,8 +282,7 @@ export default class AppMenu extends Emittery<AppMenuEvents> {
   }
 
   private backendCandidates(context: MenuBackendContext): Array<() => MenuBackend> {
-    const desktop = getDesktopEnvironment();
-    if (desktop !== DesktopEnvironment.Wayland) {
+    if (!isWayland()) {
       return [() => new DesktopWindowBackend(context)];
     }
 
@@ -299,8 +293,8 @@ export default class AppMenu extends Emittery<AppMenuEvents> {
       parent && !parent.isDestroyed() && capability.supported && context.anchor
     );
     if (usePopup) candidates.push(() => new WaylandPopupBackend(context));
-    const layerShellVersion = ManagedWindow.layerShellVersion();
-    if (layerShellVersion !== null && layerShellVersion >= 4) {
+    const version = layerShellVersion();
+    if (version !== null && version >= 4) {
       candidates.push(() => new WaylandLayerShellBackend(context));
     }
     candidates.push(() => new WaylandOverlayBackend(context));

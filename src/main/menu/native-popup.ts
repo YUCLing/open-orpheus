@@ -1,4 +1,4 @@
-import { getPopupCapability, setWindowPopupPolicy } from "@open-orpheus/window";
+import { getPopupCapability, setWindowPopupPolicy } from "../window/bindings";
 
 export type PopupPolicyResult =
   | { ok: true }

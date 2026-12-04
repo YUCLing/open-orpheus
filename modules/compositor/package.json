@@ -1,0 +1,54 @@
+{
+  "name": "@open-orpheus/compositor",
+  "version": "0.1.0",
+  "description": "Linux display-server integration for Open Orpheus (Wayland hook proxy, X11 window manipulation, layer shell, popups)",
+  "main": "index.js",
+  "license": "MIT",
+  "keywords": [
+    "napi-rs",
+    "NAPI",
+    "N-API",
+    "Rust",
+    "node-addon",
+    "node-addon-api"
+  ],
+  "files": [
+    "index.d.ts",
+    "index.js",
+    "*.node"
+  ],
+  "napi": {
+    "binaryName": "compositor",
+    "targets": [
+      "x86_64-unknown-linux-gnu",
+      "x86_64-unknown-linux-musl",
+      "aarch64-unknown-linux-gnu",
+      "aarch64-unknown-linux-musl"
+    ]
+  },
+  "engines": {
+    "node": ">= 18.17.0 < 19 || >= 20.3.0 < 21 || >= 21.1.0"
+  },
+  "os": [
+    "linux"
+  ],
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "scripts": {
+    "build": "napi build --platform --release",
+    "build:linux": "napi build --platform --release --use-napi-cross",
+    "build:debug": "napi build --platform",
+    "test": "pnpm -w run test:native modules/compositor",
+    "version": "napi version"
+  },
+  "devDependencies": {
+    "@emnapi/core": "^1.11.3",
+    "@emnapi/runtime": "^1.11.3",
+    "@napi-rs/cli": "^3.11.1",
+    "@tybys/wasm-util": "^0.10.5",
+    "@types/node": "^24.19.4",
+    "typescript": "catalog:"
+  }
+}

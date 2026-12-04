@@ -418,6 +418,20 @@ function renderIndex(realm: RealmBuild): string {
   ].join("\n");
 }
 
+/**
+ * Whether the emitted tree declares the module at `targetRelative`.
+ *
+ * TypeScript resolves a module from either `<path>.d.ts` or `<path>/index.d.ts`,
+ * so both have to count. A host module that is a single file and one that is a
+ * directory are equally valid aliases; only the emitted shape differs.
+ */
+function declaresModule(hostDir: string, targetRelative: string): boolean {
+  return (
+    existsSync(path.join(hostDir, `${targetRelative}.d.ts`)) ||
+    existsSync(path.join(hostDir, targetRelative, "index.d.ts"))
+  );
+}
+
 function rewriteAliases(hostDir: string): void {
   const aliases = readAliases(ROOT);
   const aliasKeys = aliases.map(({ alias }) => alias).sort((a, b) => b.length - a.length);
@@ -442,9 +456,14 @@ function rewriteAliases(hostDir: string): void {
       if (!entry) return match;
       const target = path.join(entry.target, rest.replace(/\.(?:js|ts)$/, ""));
       const targetRelative = path.relative(ROOT, target);
-      if (!existsSync(path.join(hostDir, `${targetRelative}.d.ts`))) {
+      // A module can be emitted either as `<name>.d.ts` or as a directory with
+      // an `index.d.ts`, and TypeScript resolves both. Checking only the file
+      // form would reject every alias that names a directory module — which is
+      // what `@main/window` became when `window.ts` was split into a directory.
+      if (!declaresModule(hostDir, targetRelative)) {
         throw new Error(
-          `Cannot rewrite ${alias}${rest} in ${relativeFile}: missing emitted declaration ${targetRelative}.d.ts`
+          `Cannot rewrite ${alias}${rest} in ${relativeFile}: missing emitted declaration ` +
+            `${targetRelative}.d.ts (or ${targetRelative}/index.d.ts)`
         );
       }
       const relative = path

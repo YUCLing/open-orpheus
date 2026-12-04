@@ -1,4 +1,4 @@
-import { captureCursorEnter, getPointerPosition } from "@open-orpheus/window";
+import { captureCursorEnter, getPointerPosition } from "../../window/bindings";
 import type { MenuSurfaceConfig } from "@shared/types/menu-surface";
 
 import { DEFAULT_CURSOR_CAPTURE_TIMEOUT_MS } from "../constants";

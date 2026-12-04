@@ -2,11 +2,10 @@ import { screen } from "electron";
 import type { Display } from "electron";
 
 import {
-  LayerShellLayer,
   isWindowKeyboardFocused,
   isWindowWaylandPopup,
   type LayerShellOptions,
-} from "@open-orpheus/window";
+} from "../../window/bindings";
 import { toError } from "@shared/util";
 import type { MenuSurfaceConfig, MenuSurfaceId, MenuUpdate } from "@shared/types/menu-surface";
 
@@ -18,7 +17,7 @@ import { SurfacePool } from "../surface/SurfacePool";
 import { BaseWindowMenuSurface } from "../surface/BaseWindowMenuSurface";
 import { CaptureLayerSurface } from "../surface/CaptureLayerSurface";
 import type { MenuSurface } from "../surface/MenuSurface";
-import { ManagedWindow } from "../../window";
+import { layerShellVersion } from "../../window";
 import type { MenuBackend, MenuBackendContext } from "./MenuBackend";
 
 const MENU_NAMESPACE = "open-orpheus-menu";
@@ -54,11 +53,11 @@ export class WaylandLayerShellBackend implements MenuBackend {
 
   async open(): Promise<void> {
     if (this.closed) return;
-    const layerShellVersion = ManagedWindow.layerShellVersion();
-    if (layerShellVersion === null) {
+    const version = layerShellVersion();
+    if (version === null) {
       throw new Error("layer shell is not available");
     }
-    if (layerShellVersion < 4) {
+    if (version < 4) {
       throw new Error("layer shell on_demand keyboard focus is not available");
     }
 
@@ -213,7 +212,7 @@ export class WaylandLayerShellBackend implements MenuBackend {
 
     return {
       namespace: MENU_NAMESPACE,
-      layer: LayerShellLayer.Overlay,
+      layer: "Overlay",
       output: display.id,
       anchorTop: openBelow,
       anchorBottom: !openBelow,

@@ -1,15 +1,11 @@
+import os from "node:os";
 import { join } from "node:path";
 
 import { Display, screen } from "electron";
-import {
-  DesktopEnvironment,
-  getDesktopEnvironment,
-  LayerShellLayer,
-  LayerShellOptions,
-  setWindowAsBackground,
-} from "@open-orpheus/window";
+import { LayerShellOptions, setWindowAsBackground } from "../window/bindings";
 
 import { ManagedWindow } from "../window";
+import { isX11 } from "../util/platform";
 import { isAppUrl } from "../util/url";
 
 export default class MusicDesktopWindow extends ManagedWindow {
@@ -22,7 +18,7 @@ export default class MusicDesktopWindow extends ManagedWindow {
   } | null = null;
   private layerShellOptions: LayerShellOptions = {
     namespace: "Open Orpheus Music Desktop",
-    layer: LayerShellLayer.Background,
+    layer: "Background",
     anchorBottom: true,
     anchorLeft: true,
     anchorRight: true,
@@ -74,14 +70,9 @@ export default class MusicDesktopWindow extends ManagedWindow {
 
   private updateBounds() {
     const wnd = this.window;
-    const de = getDesktopEnvironment();
-    if (
-      !wnd ||
-      ![DesktopEnvironment.X11, DesktopEnvironment.Windows, DesktopEnvironment.Darwin].includes(de)
-    )
-      return;
+    if (!wnd || (os.platform() === "linux" && !isX11())) return;
 
-    const isWindows = de === DesktopEnvironment.Windows;
+    const isWindows = os.platform() === "win32";
     const display =
       screen.getAllDisplays().find((v) => v.id === this.display?.id) ?? screen.getPrimaryDisplay();
 

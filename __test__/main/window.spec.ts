@@ -1,5 +1,8 @@
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import v8 from "node:v8";
+import vm from "node:vm";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,7 +33,7 @@ const hoisted = vi.hoisted(() => {
   /**
    * Module-init registrations are captured in plain state rather than in mock
    * call history: Vitest clears every mock before each test, which would
-   * otherwise wipe what `src/main/window.ts` registered when it was imported.
+   * otherwise wipe what `src/main/window/bootstrap.ts` registered on import.
    */
   const layerShellRefusedCallbacks: unknown[] = [];
   const appOnCalls: Array<[string, unknown]> = [];
@@ -72,10 +75,8 @@ const hoisted = vi.hoisted(() => {
 
 vi.mock("node:os", () => ({ default: { platform: hoisted.platform } }));
 
-vi.mock("@open-orpheus/window", () => ({
-  DesktopEnvironment: { Wayland: 0, X11: 1, Windows: 2, Darwin: 3, Unknown: 4 },
-  LayerShellLayer: { Background: 0, Bottom: 1, Top: 2, Overlay: 3 },
-  getDesktopEnvironment: hoisted.desktop,
+vi.mock("../../src/main/window/bindings", () => ({
+  getCompositor: () => (hoisted.desktop() === 0 ? 1 : hoisted.desktop() === 1 ? 2 : 3),
   setInputRegion: hoisted.setInputRegion,
   setWindowLayerShell: hoisted.setWindowLayerShell,
   transferWindowState: hoisted.transferWindowState,
@@ -119,10 +120,6 @@ vi.mock("electron", () => {
 
   class FakeBrowserWindow {
     static nextId = 1;
-    static byId = new Map<number, FakeBrowserWindow>();
-    static fromId(id: number) {
-      return FakeBrowserWindow.byId.get(id) ?? null;
-    }
     readonly id = FakeBrowserWindow.nextId++;
     title = "";
     destroyed = false;
@@ -143,7 +140,6 @@ vi.mock("electron", () => {
         width: opts.width ?? 0,
         height: opts.height ?? 0,
       };
-      FakeBrowserWindow.byId.set(this.id, this);
       hoisted.policyCallsAtConstruction.push(hoisted.setWindowLayerShell.mock.calls.length);
     }
 
@@ -248,12 +244,51 @@ vi.mock("electron", () => {
   };
 });
 
-import { ManagedWindow, OnDemandWindow, switchWindowPolicy } from "../../src/main/window";
-import { LayerShellLayer } from "@open-orpheus/window";
+import {
+  layerShellVersion,
+  ManagedWindow,
+  OnDemandWindow,
+  switchWindowPolicy,
+} from "../../src/main/window";
+// Application-wide hooks live outside the barrel so the classes stay importable.
+import "../../src/main/window/bootstrap";
+import type { LayerShellOptions } from "../../src/main/window/bindings";
 import type AppMenu from "../../src/main/menu";
 
 const WAYLAND = 0;
 const X11 = 1;
+
+/**
+ * Run a full collection and give its cleanup a chance to happen.
+ *
+ * V8 can enable GC from inside the process, so the suite does not need an
+ * `--expose-gc` worker flag for the one test that has to observe a collection.
+ * The repeated passes are what make it reliable: a single `gc()` does not
+ * always finish the job, and the microtask drains let `FinalizationRegistry`
+ * callbacks (which run after the collection) observe the result.
+ */
+async function settleGarbage(): Promise<void> {
+  const gc = garbageCollector();
+  for (let pass = 0; pass < 3; pass++) {
+    gc();
+    await delay(0);
+  }
+}
+
+/**
+ * A callable `gc()` without the `--expose-gc` process flag.
+ *
+ * Enabling the flag from inside the process and pulling `gc` out of a throwaway
+ * context is the documented way to reach it at runtime; a worker started with
+ * the flag also has `globalThis.gc` already, so that is preferred when present.
+ */
+function garbageCollector(): () => void {
+  const exposed = (globalThis as { gc?: () => void }).gc;
+  if (exposed) return exposed;
+
+  v8.setFlagsFromString("--expose-gc");
+  return vm.runInNewContext("gc") as () => void;
+}
 
 function asFake(wnd: BrowserWindow | null): FakeWindowHandle & BrowserWindow {
   if (!wnd) throw new Error("expected a bound window");
@@ -265,6 +300,19 @@ function managedId(wnd: BrowserWindow): string {
   const managed = ManagedWindow.fromBrowserWindow(wnd);
   if (!managed) throw new Error("expected a managed window");
   return managed.id;
+}
+
+/**
+ * Create a managed window and hand back only a weak reference to it.
+ *
+ * Keeping the creation in its own call frame is what makes a collection test
+ * meaningful: once it returns, nothing in this frame holds the wrapper or the
+ * window, exactly like the `chrome://gpu` and `winhelper.launchWindow` windows,
+ * which no caller stores.
+ */
+function createUnheldWindow(): WeakRef<BrowserWindow> {
+  const managed = new TestWindow();
+  return new WeakRef(managed.window as BrowserWindow);
 }
 
 const regions = [{ x: 0, y: 0, width: 10, height: 10 }];
@@ -343,7 +391,7 @@ describe("window ownership", () => {
     const offenders: string[] = [];
 
     for (const file of await collectSourceFiles(src)) {
-      if (file.endsWith(join("main", "window.ts"))) continue;
+      if (file.endsWith(join("main", "window", "managed", "ManagedWindow.ts"))) continue;
       const text = await readFile(file, "utf8");
       if (/\bnew BrowserWindow\b/.test(text)) {
         offenders.push(file.slice(src.length));
@@ -351,6 +399,14 @@ describe("window ownership", () => {
     }
 
     expect(offenders).toEqual([]);
+  });
+
+  it("wires the window hooks from the entrypoint", async () => {
+    // Importing the barrel is side-effect free, so the application hooks are
+    // only registered because the entrypoint imports the bootstrap module.
+    const entry = await readFile(join(import.meta.dirname, "../../src/main.ts"), "utf8");
+
+    expect(entry).toMatch(/^import "\.\/main\/window\/bootstrap";$/m);
   });
 
   it("does not touch the settings emitter while the module is evaluated", async () => {
@@ -464,6 +520,26 @@ describe("ManagedWindow lifetime", () => {
     expect(wnd.destroyed).toBe(true);
     expect(managed.window).toBeNull();
     expect(ManagedWindow.fromBrowserWindow(wnd)).toBeUndefined();
+  });
+
+  it("keeps a bound window alive when nothing else holds it", async () => {
+    // Electron collects a window once no JavaScript reference to it remains, and
+    // a collected window closes. Nothing holds the `chrome://gpu` info window or
+    // a `winhelper.launchWindow` window, so the binding itself has to be the
+    // strong root. Built in a helper so that no local variable of this test
+    // keeps either object alive: only the registry may.
+    const windowRef = createUnheldWindow();
+    expect(windowRef.deref()).toBeDefined();
+
+    await settleGarbage();
+
+    expect(windowRef.deref()).toBeDefined();
+
+    // Releasing the binding is what lets the window go.
+    const managed = ManagedWindow.fromBrowserWindow(windowRef.deref() as BrowserWindow);
+    expect(managed).toBeDefined();
+    managed?.destroy();
+    expect(ManagedWindow.fromBrowserWindow(windowRef.deref() as BrowserWindow)).toBeUndefined();
   });
 
   it("emits unbind exactly once when the window closes", async () => {
@@ -823,9 +899,9 @@ describe("switchWindowPolicy", () => {
 });
 
 describe("ManagedWindow layer shell", () => {
-  const options = {
+  const options: LayerShellOptions = {
     namespace: "open-orpheus-test",
-    layer: LayerShellLayer.Overlay,
+    layer: "Overlay",
     anchorTop: true,
     anchorBottom: true,
     anchorLeft: true,
@@ -976,11 +1052,11 @@ describe("ManagedWindow layer shell", () => {
   });
 
   it("reports the layer-shell version only on Wayland", () => {
-    expect(ManagedWindow.layerShellVersion()).toBe(5);
+    expect(layerShellVersion()).toBe(5);
 
     hoisted.desktop.mockReturnValue(X11);
 
-    expect(ManagedWindow.layerShellVersion()).toBeNull();
+    expect(layerShellVersion()).toBeNull();
   });
 });
 

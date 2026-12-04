@@ -1,9 +1,10 @@
 import { screen } from "electron";
-import { DesktopEnvironment, getCursorPosition, getDesktopEnvironment } from "@open-orpheus/window";
+import { getCursorPosition } from "../../window/bindings";
 import { toError } from "@shared/util";
 import type { MenuSurfaceConfig, MenuSurfaceId, MenuUpdate } from "@shared/types/menu-surface";
 
 import { CHILD_OPEN_TIMEOUT_MS, SURFACE_BLUR_DISMISS_MS } from "../constants";
+import { isX11 } from "../../util/platform";
 import { BaseWindowMenuSurface } from "../surface/BaseWindowMenuSurface";
 import { patchById } from "../patch";
 import { MenuSurfacePath } from "../surface/MenuSurfacePath";
@@ -300,7 +301,7 @@ export class DesktopWindowBackend implements MenuBackend {
 
   private cursorPoint(): { x: number; y: number } {
     let cursor = screen.getCursorScreenPoint();
-    if (getDesktopEnvironment() === DesktopEnvironment.X11) {
+    if (isX11()) {
       const native = getCursorPosition();
       if (native) {
         cursor = screen.screenToDipPoint({ x: native[0], y: native[1] });

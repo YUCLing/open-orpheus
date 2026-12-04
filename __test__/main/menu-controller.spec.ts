@@ -194,10 +194,8 @@ vi.mock("electron", () => ({
   },
 }));
 
-vi.mock("@open-orpheus/window", () => ({
-  DesktopEnvironment: { Wayland: "wayland", X11: "x11", Windows: "windows" },
-  LayerShellLayer: { Overlay: 3 },
-  getDesktopEnvironment: () => mocks.desktop,
+vi.mock("../../src/main/window/bindings", () => ({
+  getCompositor: () => (mocks.desktop === "wayland" ? 1 : mocks.desktop === "x11" ? 2 : 3),
   supportsNativeWaylandPopup: () => true,
   getPopupCapability: () => ({ supported: true }),
   isWindowActivated: () => true,
@@ -222,10 +220,10 @@ vi.mock("@open-orpheus/window", () => ({
 }));
 
 vi.mock("../../src/main/window", () => ({
+  layerShellVersion: () => mocks.layerVersion,
   ManagedWindow: {
     fromBrowserWindow: () => ({ id: "parent-1" }),
     fromId: () => ({ window: mocks.parentWindow }),
-    layerShellVersion: () => mocks.layerVersion,
   },
   BaseWindowManagedWindow: mocks.BaseWindowManagedWindow,
   LayerCaptureWindow: mocks.LayerCaptureWindow,
@@ -478,7 +476,7 @@ describe("new menu controller", () => {
     expect(host).toBeDefined();
     const options = host!.setLayerShell.mock.calls[0]![0] as Record<string, unknown>;
     expect(options).toMatchObject({
-      layer: 3,
+      layer: "Overlay",
       output: 7,
       width: 232,
       height: 281,

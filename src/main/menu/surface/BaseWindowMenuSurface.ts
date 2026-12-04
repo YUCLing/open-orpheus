@@ -1,8 +1,8 @@
 import { join } from "node:path";
 
 import { BaseWindow, screen, WebContentsView } from "electron";
-import { DesktopEnvironment, forgetWindowState, getDesktopEnvironment } from "@open-orpheus/window";
-import type { LayerShellOptions } from "@open-orpheus/window";
+import { forgetWindowState } from "../../window/bindings";
+import type { LayerShellOptions } from "../../window/bindings";
 
 import type { Mount } from "@shared/bridge/hub";
 import type { InputRegionContract } from "@shared/contracts/input-region-api";
@@ -15,6 +15,7 @@ import { windowHub } from "@main/bridge/window";
 
 import { SURFACE_READY_TIMEOUT_MS } from "../constants";
 import { font } from "../../gui";
+import { isWayland, isX11 } from "../../util/platform";
 import { BaseWindowManagedWindow, guiUrl as makeGuiUrl } from "../../window";
 import type {
   MenuMeasurement,
@@ -237,10 +238,7 @@ export class BaseWindowMenuSurface implements MenuSurface {
 
   private applyInputRegions(regions: InputRegion[]): boolean {
     if (!this.window || this.window.isDestroyed()) return false;
-    if (
-      getDesktopEnvironment() === DesktopEnvironment.Wayland ||
-      getDesktopEnvironment() === DesktopEnvironment.X11
-    ) {
+    if (isWayland() || isX11()) {
       return this.host.setWindowInputRegion(regions);
     }
     this.window.setIgnoreMouseEvents(regions.length > 0, { forward: true });
@@ -295,7 +293,7 @@ export class BaseWindowMenuSurface implements MenuSurface {
       throw new Error("layer-shell policy was refused");
     }
     this.appliedLayerSize = { width, height };
-    const opaqueFallback = getDesktopEnvironment() === DesktopEnvironment.X11;
+    const opaqueFallback = isX11();
     this.view.setBackgroundColor(opaqueFallback ? this.backgroundColor : "#00000000");
     const window = new BaseWindow({
       show: false,

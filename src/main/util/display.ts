@@ -1,13 +1,10 @@
 import { Display, screen } from "electron";
-import {
-  DesktopEnvironment,
-  getDesktopEnvironment,
-  getUniqueDisplayId,
-} from "@open-orpheus/window";
+
+import { getUniqueDisplayId } from "../window/bindings";
+import { isX11 } from "./platform";
 
 export function getDisplayUniqueId(display: Display): string {
-  const de = getDesktopEnvironment();
-  if (de === DesktopEnvironment.X11) return String(display.id);
+  if (isX11()) return String(display.id);
   try {
     const id = getUniqueDisplayId(display.id);
     return id ?? String(display.id);

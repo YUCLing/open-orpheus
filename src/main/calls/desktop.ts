@@ -1,4 +1,7 @@
-import { DesktopEnvironment, getDesktopEnvironment, layerShellVersion } from "@open-orpheus/window";
+import os from "node:os";
+
+import { layerShellVersion } from "../window/bindings";
+import { isX11 } from "../util/platform";
 
 import { registerCallHandler } from "../calls";
 import { registerShutdownTask } from "../lifecycle";
@@ -30,11 +33,7 @@ registerCallHandler<
 >("desktop.support", () => [
   {
     offscreen: false,
-    support:
-      layerShellVersion() !== null ||
-      [DesktopEnvironment.X11, DesktopEnvironment.Windows, DesktopEnvironment.Darwin].includes(
-        getDesktopEnvironment()
-      ),
+    support: layerShellVersion() !== null || os.platform() !== "linux" || isX11(),
   },
 ]);
 

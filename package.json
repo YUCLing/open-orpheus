@@ -99,7 +99,6 @@
     "@open-orpheus/av3a": "workspace:*",
     "@open-orpheus/database": "workspace:*",
     "@open-orpheus/ui": "workspace:*",
-    "@open-orpheus/window": "workspace:*",
     "@silvia-odwyer/photon-node": "^0.3.4",
     "electron-squirrel-startup": "^1.0.1",
     "music-tag-native": "^1.2.0"
@@ -107,9 +106,11 @@
   "optionalDependencies": {
     "@napi-rs/cross-toolchain-arm64-target-aarch64": "^1.0.5",
     "@napi-rs/cross-toolchain-x64-target-x86_64": "^1.0.5",
+    "@open-orpheus/compositor": "workspace:*",
     "@open-orpheus/dbus": "workspace:*",
     "@open-orpheus/nowplaying": "workspace:*",
-    "@open-orpheus/system-win32": "workspace:*"
+    "@open-orpheus/system-win32": "workspace:*",
+    "@open-orpheus/window": "workspace:*"
   },
   "packageManager": "pnpm@12.23.0+sha512.02da94ffaf133f46074322afe552f90d40b5f71ae259aefbccdacc5085b1d617e98d65e0131f5748b9b67445978ee5055d7d59a473f1eef0d504854fefcd5975"
 }
