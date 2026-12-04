@@ -79,7 +79,8 @@ pub(super) fn clear_layer_policy(window_id: &str) -> bool {
 pub(super) fn transfer_window_state(from_id: &str, to_id: &str) -> bool {
     let role = state::transfer_window_role(from_id, to_id);
     let region = inject::transfer_input_region(from_id, to_id);
-    role && region
+    let session = interfaces::session_management::transfer_window(from_id, to_id);
+    role && region && session
 }
 
 /// Release everything the proxy recorded for a window that will not return.
@@ -89,6 +90,7 @@ pub(super) fn transfer_window_state(from_id: &str, to_id: &str) -> bool {
 pub(super) fn forget_window_state(window_id: &str) -> bool {
     state::clear_window_role(window_id);
     inject::forget_input_region(window_id);
+    interfaces::session_management::forget_window(window_id);
     true
 }
 
@@ -99,6 +101,26 @@ pub(super) fn forget_window_state(window_id: &str) -> bool {
 /// attach them to.
 pub(super) fn validate_layer_window(options: LayerShellOptions) -> bool {
     options.with_defaults().validate().is_ok()
+}
+
+/// Store the application-chosen session id and launch reason.
+pub(super) fn configure_window_session(session_id: &str, reason: u32) -> bool {
+    interfaces::session_management::configure(session_id, reason)
+}
+
+/// Register (or clear) the stable session name of a managed window.
+pub(super) fn set_window_session_name(window_id: &str, name: Option<&str>) -> bool {
+    interfaces::session_management::set_window_name(window_id, name)
+}
+
+/// Whether the application configured a session id.
+pub(super) fn session_configured() -> bool {
+    interfaces::session_management::is_configured()
+}
+
+/// Whether a live compositor advertises `xdg_session_manager_v1`.
+pub(super) fn session_protocol_available() -> bool {
+    interfaces::session_management::protocol_available()
 }
 
 /// Decorate a title with the managed window id the proxy keys windows on.

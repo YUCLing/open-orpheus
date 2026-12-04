@@ -66,6 +66,11 @@ const hoisted = vi.hoisted(() => {
     lifecycle: { state: 0 },
     shutdownFinalizers: [] as Array<{ name: string; run: () => void }>,
     drainWindowCallbacks: vi.fn(),
+    placementPrepare: vi.fn((_windowId: string, _key: string, options: unknown) => options),
+    placementBind: vi.fn(),
+    placementSave: vi.fn(),
+    placementRelease: vi.fn(),
+    placementFlush: vi.fn(() => Promise.resolve()),
     appOnCalls,
     appOn: vi.fn((event: string, handler: unknown) => {
       appOnCalls.push([event, handler]);
@@ -86,6 +91,17 @@ vi.mock("../../src/main/window/bindings", () => ({
   decorateWindowTitle: hoisted.decorateTitle,
   drainWindowCallbacks: hoisted.drainWindowCallbacks,
   layerShellVersion: hoisted.layerShellVersion,
+}));
+
+vi.mock("../../src/main/window/placement", () => ({
+  getWindowPlacement: () => ({
+    kind: "disabled",
+    prepare: hoisted.placementPrepare,
+    bind: hoisted.placementBind,
+    save: hoisted.placementSave,
+    release: hoisted.placementRelease,
+    flush: hoisted.placementFlush,
+  }),
 }));
 
 vi.mock("../../src/main/lifecycle", () => ({
@@ -145,6 +161,9 @@ vi.mock("electron", () => {
 
     bounds: { x: number; y: number; width: number; height: number };
     getBounds() {
+      return { ...this.bounds };
+    }
+    getNormalBounds() {
       return { ...this.bounds };
     }
     setBounds(next: { x: number; y: number; width: number; height: number }) {
@@ -342,6 +361,14 @@ class TestOnDemandWindow extends OnDemandWindow {
   }
 }
 
+class SessionWindow extends ManagedWindow {
+  constructor(key = "test") {
+    super();
+    this.useWindowSession(key);
+    this.createBrowserWindow({ width: 100, height: 100 });
+  }
+}
+
 beforeEach(() => {
   hoisted.showFailure = null;
   vi.useRealTimers();
@@ -384,6 +411,37 @@ describe("window ownership", () => {
     } finally {
       clear.mockRestore();
     }
+  });
+
+  it("prepares, binds and records placement for opted-in windows", () => {
+    hoisted.placementPrepare.mockImplementation((_windowId, _key, options) => ({
+      ...(options as Record<string, unknown>),
+      x: 10,
+      y: 20,
+      width: 300,
+      height: 200,
+    }));
+
+    const managed = new SessionWindow();
+    const wnd = asFake(managed.window!);
+
+    expect(hoisted.placementPrepare).toHaveBeenCalledWith(managed.id, "test", expect.anything());
+    expect((wnd as unknown as { options: Record<string, unknown> }).options).toMatchObject({
+      x: 10,
+      y: 20,
+      width: 300,
+      height: 200,
+    });
+    expect(hoisted.placementBind).toHaveBeenCalledWith(managed.id, "test", wnd);
+
+    wnd.emit("resize");
+    expect(hoisted.placementSave).toHaveBeenCalledWith("test", wnd);
+
+    wnd.emit("move");
+    expect(hoisted.placementSave).toHaveBeenCalledTimes(2);
+
+    wnd.destroy();
+    expect(hoisted.placementRelease).toHaveBeenCalledWith(managed.id, "test");
   });
 
   it("constructs every BrowserWindow inside the wrapper", async () => {

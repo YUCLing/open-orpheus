@@ -335,6 +335,10 @@ app.on("ready", async () => {
 
     LOGGER.info("Databases and settings initialized");
 
+    // Load saved window placements and claim ownership before any managed
+    // window exists. The Wayland session must know its stable id first.
+    await import("./main/window/placement").then((m) => m.initializeWindowPlacement());
+
     // Publish lyrics on D-Bus. Linux-only and fire-and-forget: the native
     // module is loaded lazily, and startup must not wait for the session bus.
     if (os.platform() === "linux") {

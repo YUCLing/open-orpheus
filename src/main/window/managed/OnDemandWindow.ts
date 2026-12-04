@@ -61,6 +61,10 @@ export abstract class OnDemandWindow<T extends WindowData = WindowData> extends 
 
   hide() {
     if (this.windowState) this.windowState.alive = false;
+    // The binding is released right after this, which may happen before the
+    // window's own close handlers run; record the last bounds here so an
+    // on-demand window comes back where it was.
+    this.savePlacement();
     this.liveWindow()?.close();
     this.window = null;
     LOGGER.debug({ windowId: this.id }, "Dismissed on-demand window");

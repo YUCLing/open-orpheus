@@ -20,6 +20,9 @@ test("module can load", async () => {
   expect(typeof compositor.setWindowLayerShellSize).toBe("function");
   expect(typeof compositor.setWindowPopupPolicy).toBe("function");
   expect(typeof compositor.supportsNativeWaylandPopup).toBe("function");
+  expect(typeof compositor.configureWindowSession).toBe("function");
+  expect(typeof compositor.setWindowSessionName).toBe("function");
+  expect(typeof compositor.getWindowSessionCapability).toBe("function");
 });
 
 test("reports the display server it detected", async () => {
@@ -28,6 +31,15 @@ test("reports the display server it detected", async () => {
   expect(typeof isX11()).toBe("boolean");
   // The proxy only ever sits on one display protocol.
   expect(isWayland() && isX11()).toBe(false);
+});
+
+test("reports session-management capability", async () => {
+  const { getWindowSessionCapability, configureWindowSession, WindowSessionReason } =
+    await import("../index");
+  const capability = getWindowSessionCapability();
+  expect(typeof capability.supported).toBe("boolean");
+  expect(capability.reason === null || typeof capability.reason === "string").toBe(true);
+  expect(typeof configureWindowSession("test-session", WindowSessionReason.Launch)).toBe("boolean");
 });
 
 test("decorates titles and reports popup capabilities", async () => {

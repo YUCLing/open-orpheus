@@ -169,6 +169,7 @@ function notifyDesktopLyricsClose() {
 class DesktopLyricsWindow extends ManagedWindow {
   constructor() {
     super();
+    this.useWindowSession("desktop_lyrics");
     this.setData("name", "desktop_lyrics");
     this.requestCloseApproval(notifyDesktopLyricsClose);
     setupDesktopLyricsWindow(this.createBrowserWindow(desktopLyricsWindowOptions));
@@ -178,6 +179,7 @@ class DesktopLyricsWindow extends ManagedWindow {
 class DesktopLyricsOnDemandWindow extends OnDemandWindow {
   constructor() {
     super();
+    this.useWindowSession("desktop_lyrics");
     this.setData("name", "desktop_lyrics");
     this.requestCloseApproval(notifyDesktopLyricsClose);
   }

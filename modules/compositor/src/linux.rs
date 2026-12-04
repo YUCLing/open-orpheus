@@ -177,6 +177,42 @@ pub fn decorate_title(id: &str, title: &str) -> String {
     wayland::decorate_title(id, title)
 }
 
+/// Store the application-chosen session id and launch reason.
+pub fn configure_window_session(session_id: &str, reason: u32) -> bool {
+    if disable_display_server_hooks() {
+        return false;
+    }
+    wayland::configure_window_session(session_id, reason)
+}
+
+/// Register (or clear) the stable session name of a managed window.
+pub fn set_window_session_name(window_id: &str, name: Option<&str>) -> bool {
+    if disable_display_server_hooks() {
+        return false;
+    }
+    wayland::set_window_session_name(window_id, name)
+}
+
+/// Whether `xdg-session-management` can be used for window placement.
+///
+/// `supported` is only the protocol's availability: a compositor may still
+/// choose not to persist every piece of state.
+pub fn window_session_capability() -> (bool, Option<String>) {
+    if disable_display_server_hooks() {
+        return (false, Some("hooks-disabled".to_string()));
+    }
+    if !wayland::is_wayland() {
+        return (false, Some("not-wayland".to_string()));
+    }
+    if !wayland::session_configured() {
+        return (false, Some("not-configured".to_string()));
+    }
+    if !wayland::session_protocol_available() {
+        return (false, Some("protocol-unavailable".to_string()));
+    }
+    (true, None)
+}
+
 /// Whether these options could be handed to the compositor at all.
 pub fn validate_layer_window(options: &crate::LayerShellOptions) -> bool {
     if disable_display_server_hooks() {

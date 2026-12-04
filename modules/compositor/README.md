@@ -34,18 +34,22 @@ everything it does:
 
 ### What lives where
 
-| State                                                           | Key                                | Lives until                  |
-| --------------------------------------------------------------- | ---------------------------------- | ---------------------------- |
-| `SurfaceState::surface_ids`                                     | `wl_surface` → managed id          | the surface is destroyed     |
-| `RoleState::surface_roles`                                      | `wl_surface` → `SurfaceRole`       | the surface is destroyed     |
-| `OutputState::outputs`                                          | `Display.id` → `wl_output` objects | the global is withdrawn      |
-| `LayerShellState::layer_windows`, `wl_to_layer`, `xdg_to_layer` | the per-show role objects          | the role object is destroyed |
-| `SurfaceState::surface_outputs`                                 | `wl_surface` → entered outputs     | the surface is destroyed     |
-| `LayerShellState::layer_sizes`                                  | `wl_surface` → pending `set_size`  | the next commit              |
-| `RoleState::pending_role`                                       | the open role transaction          | it is decided                |
-| `WINDOW_ROLES`                                                  | managed id → the role it asked for | consumed, or cleared         |
-| `RECORDED_INPUT_REGIONS`                                        | managed id → input region          | cleared by the application   |
-| `ObjectState::injected_ids`, `stolen_ids`                       | the proxy's own object ids         | the id is recycled           |
+| State                                                           | Key                                | Lives until                   |
+| --------------------------------------------------------------- | ---------------------------------- | ----------------------------- |
+| `SurfaceState::surface_ids`                                     | `wl_surface` → managed id          | the surface is destroyed      |
+| `RoleState::surface_roles`                                      | `wl_surface` → `SurfaceRole`       | the surface is destroyed      |
+| `OutputState::outputs`                                          | `Display.id` → `wl_output` objects | the global is withdrawn       |
+| `LayerShellState::layer_windows`, `wl_to_layer`, `xdg_to_layer` | the per-show role objects          | the role object is destroyed  |
+| `SurfaceState::surface_outputs`                                 | `wl_surface` → entered outputs     | the surface is destroyed      |
+| `LayerShellState::layer_sizes`                                  | `wl_surface` → pending `set_size`  | the next commit               |
+| `RoleState::pending_role`                                       | the open role transaction          | it is decided                 |
+| `WINDOW_ROLES`                                                  | managed id → the role it asked for | consumed, or cleared          |
+| `RECORDED_INPUT_REGIONS`                                        | managed id → input region          | cleared by the application    |
+| `ObjectState::injected_ids`, `stolen_ids`                       | the proxy's own object ids         | the id is recycled            |
+| `SessionState` (manager/session ids, toplevels, names)          | the live connection                | the connection closes         |
+| `SESSION_CONFIG`                                                | the process                        | the application sets it again |
+| `WINDOW_SESSION_NAMES`                                          | managed window id                  | transferred or forgotten      |
+| `SESSION_OWNER`                                                 | the process                        | the owning connection closes  |
 
 There is no `managed id → surface` map: that would duplicate `surface_ids` with
 its own invalidation rules, so `state::window_surface` derives it by scanning the
@@ -304,6 +308,72 @@ name the toplevel the compositor never created, so forwarding one is fatal:
 
 All three behaviours were found by running a converted window against KWin.
 
+## Wayland session management
+
+Chromium does not implement `xdg-session-management`, so the proxy speaks it for
+the application. Compositors that advertise `xdg_session_manager_v1` (staging,
+version 1) can then store a window's management state and restore it on the next
+launch. The protocol only requires a compositor to remember _some_ state, so a
+`supported` capability does not guarantee a position; it only means the
+interface is available.
+
+The application supplies a stable session id it persisted itself, and registers
+a stable name for each window it wants remembered, both keyed by the managed
+window id:
+
+- `configureWindowSession(sessionId, reason)` stores the id and launch reason
+  before the first window exists. `reason` is `Launch`, `Recover` or
+  `SessionRestore`.
+- `setWindowSessionName(windowId, name)` registers (or clears) a window's name.
+  The first association restores that name. While a name is still held by a
+  live toplevel, another window asking for it is added as
+  `name#<managed window id>-<incarnation>` so the protocol never sees a
+  duplicate. Once that toplevel is destroyed, the name is free again and the
+  next incarnation restores under the base name.
+- `getWindowSessionCapability()` reports `supported`, or one of
+  `hooks-disabled`, `not-wayland`, `not-configured` and
+  `protocol-unavailable`.
+
+The association is emitted from the decorated title, not from
+`get_toplevel`. For an ordinary window the role transaction does not hold
+`get_toplevel`, so the managed id is not known there; by the time `set_title`
+names it, the real `xdg_toplevel` exists and the surface has not necessarily
+committed yet. The proxy emits, immediately after the rewritten title:
+
+1. `wl_registry.bind(xdg_session_manager_v1)` and
+   `xdg_session_manager_v1.get_session(...)`, once per connection;
+2. `xdg_session_v1.restore_toplevel(...)` for a name that is not currently
+   held by a live toplevel, or `xdg_session_v1.add_toplevel(...)` while it is.
+
+On `xdg_toplevel.destroy` the proxy also destroys that toplevel's
+`xdg_toplevel_session_v1` handle. The handle owns the name but not the stored
+state (`remove_toplevel` is what deletes state), so destroying it frees the name
+while the compositor keeps the data. An on-demand window that is hidden and
+shown again therefore restores under the same name; a second window created
+while the first is still alive gets a unique name instead.
+
+The order matters: `restore_toplevel` must reach the compositor before the
+surface's first commit, and the role transaction may still be holding that
+commit when the title arrives. If the title arrives after the surface has
+already committed, the proxy uses `add_toplevel` instead: it cannot restore a
+mapped surface (`already_mapped` is fatal), but it can still record state for
+the next run.
+
+All injected objects (`xdg_session_manager_v1`, `xdg_session_v1`,
+`xdg_toplevel_session_v1`) use ids from the compositor-confirmed recycled pool,
+like the region and positioner injections. If no id is available, the window is
+simply left out of the session and a later window retries; the proxy never
+leaves a partial association. Events for these objects are suppressed by the
+dispatcher, because the client never allocated them. The session itself is
+created lazily on the first opted-in toplevel and only on the first display
+connection that associates one; Chromium can open more than one connection, and
+two sessions with the same id would replace each other.
+
+The application never reads or writes Wayland window coordinates. On a
+compositor without the interface the capability reports the reason and the
+proxy sends nothing, so the window keeps whatever placement the compositor
+chose.
+
 ## X11 background windows
 
 `setWindowAsBackground(hwnd)` is the X11 counterpart of a Wayland background
@@ -395,7 +465,7 @@ and handlers all live in its own module.
 
 ### Adding a Wayland protocol family
 
-Create `src/linux/wayland/interfaces/session_management.rs`:
+Create `src/linux/wayland/interfaces/example.rs`:
 
 ```rust
 use crate::linux::wayland::api::{
@@ -403,14 +473,14 @@ use crate::linux::wayland::api::{
 };
 use crate::linux::wayland::api::wire::WlMessage;
 
-pub(crate) struct XdgSessionManager;
+pub(crate) struct ExampleManager;
 
-impl Interface for XdgSessionManager {
-    fn name(&self) -> &'static str { "xdg_session_manager_v1" }
-    fn tag(&self) -> Iface { Iface::XdgSessionManager }
+impl Interface for ExampleManager {
+    fn name(&self) -> &'static str { "example_manager_v1" }
+    fn tag(&self) -> Iface { Iface::ExampleManager }
 
     fn on_bind(&self, conn: &mut WaylandConn, _msg: &WlMessage, new_id: u32) {
-        conn.ext_state::<SessionState>().manager = Some(new_id);
+        conn.ext_state::<ExampleState>().manager = Some(new_id);
     }
 
     fn on_request(&self, ctx: &mut Ctx<'_>) -> Action {
@@ -420,13 +490,13 @@ impl Interface for XdgSessionManager {
 }
 
 #[derive(Default)]
-struct SessionState { manager: Option<u32> }
+struct ExampleState { manager: Option<u32> }
 ```
 
 and add one line to `wayland_interfaces!`:
 
 ```rust
-session_management => [XdgSessionManager, XdgSession, XdgToplevelSession],
+example => [ExampleManager],
 ```
 
 The macro declares the module, adds the `Iface` variants and builds the
@@ -436,7 +506,9 @@ descriptor list. No edit to `codec.rs`, the central dispatch, the bind table or
 State for new families goes in `conn.ext_state::<T>()`. Cross-interface
 mechanisms (the role transaction, converted-window shadowing) stay services in
 `services/`; a protocol needing pre-dispatch interception adds a service hook
-rather than reaching into the pipeline.
+rather than reaching into the pipeline. The built-in
+`interfaces/session_management.rs` is a full example of a family that encodes
+and injects requests as well as tracking globals.
 
 ### Adding an X11 extension
 

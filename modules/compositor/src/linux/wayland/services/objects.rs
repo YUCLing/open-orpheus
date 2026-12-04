@@ -171,6 +171,11 @@ pub(crate) fn on_get_toplevel(
             crate::linux::wayland::services::role::role_state(conn).surface_roles
                 .entry(wl_id)
                 .or_insert(SurfaceRole::Toplevel { reported: false });
+            // The session association is emitted at the decorated title, but
+            // only for toplevels the compositor actually created.
+            crate::linux::wayland::interfaces::session_management::note_toplevel(
+                conn, wl_id, top_id,
+            );
         }
     }
     Action::Forward

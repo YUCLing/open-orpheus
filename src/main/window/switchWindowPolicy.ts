@@ -33,6 +33,9 @@ export function switchWindowPolicy(
   // After the state has moved: the replacement may have been created already.
   if (bounds && next.window) {
     next.window.setBounds(bounds);
+    // The replacement was constructed before the hand-off, so record the
+    // bounds it just inherited instead of relying on a later move event.
+    next.savePlacement();
   }
   if (wasVisible) {
     void next.show();

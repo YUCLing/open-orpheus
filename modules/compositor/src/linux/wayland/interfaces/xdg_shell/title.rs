@@ -10,6 +10,7 @@ use std::os::fd::RawFd;
 use crate::linux::wayland::codec::WlMessage;
 use crate::linux::wayland::dispatch::{Action, Effects};
 use crate::linux::wayland::inject;
+use crate::linux::wayland::interfaces::session_management;
 use crate::linux::wayland::interfaces::xdg_shell::{REQ_SET_TITLE, parse_custom_title};
 use crate::linux::wayland::state::WaylandConn;
 
@@ -63,13 +64,28 @@ pub(crate) fn on_set_title(
         inject::mark_region_pending(managed_id);
     }
 
-    Action::Replace(vec![set_title(msg.object_id, real_title)])
+    // A decorated title is the first point where both the real toplevel and
+    // the managed window id are known. The session requests go right after the
+    // rewritten title, before the client's next commit (which the role
+    // transaction may be holding).
+    let mut replacement = vec![set_title(msg.object_id, real_title)];
+    if let Some(fd) = fd {
+        replacement.extend(session_management::on_window_named(
+            fd,
+            conn,
+            msg.object_id,
+            managed_id,
+        ));
+    }
+    Action::Replace(replacement)
 }
 
 #[cfg(test)]
 mod tests {
+    use crate::linux::wayland::interfaces::Iface;
+    use crate::linux::wayland::interfaces::session_management;
     use crate::linux::wayland::interfaces::xdg_shell::decorate_title;
-    use crate::linux::wayland::test_support::header;
+    use crate::linux::wayland::test_support::{header, message, serial, wl_string};
     use super::*;
 
     #[test]
@@ -98,6 +114,67 @@ mod tests {
         let len = u32::from_ne_bytes(message[8..12].try_into().unwrap());
         assert_eq!(len, "曲名".len() as u32 + 1);
         assert_eq!(&message[12..12 + "曲名".len()], "曲名".as_bytes());
+    }
+
+    #[test]
+    fn a_decorated_title_emits_the_session_association_after_itself() {
+        let _serial = serial();
+        session_management::reset_for_test();
+        assert!(session_management::configure("session-1", 1));
+        assert!(session_management::set_window_name("4711", Some("main")));
+
+        let mut conn = WaylandConn::new();
+        crate::linux::wayland::interfaces::core::registry(&mut conn).registry_id = Some(5);
+        conn.ifaces.insert(5, Iface::WlRegistry);
+        session_management::state(&mut conn).manager_global = Some((70, 1));
+        crate::linux::wayland::services::objects::object_state(&mut conn)
+            .stolen_ids
+            .extend([50, 51, 52]);
+        // The toplevel the client built on surface 7.
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn)
+            .xdg_to_wl
+            .insert(20, 7);
+        crate::linux::wayland::interfaces::xdg_shell::state(&mut conn)
+            .top_to_xdg
+            .insert(30, 20);
+        conn.ifaces.insert(20, Iface::XdgSurface);
+        conn.ifaces.insert(30, Iface::XdgToplevel);
+        session_management::note_toplevel(&mut conn, 7, 30);
+
+        let title = message(
+            30,
+            REQ_SET_TITLE,
+            &wl_string(&decorate_title("4711", "Real Title")),
+        );
+        let Action::Replace(replacement) =
+            on_set_title(Some(42), &mut conn, &title, &mut Effects::default())
+        else {
+            panic!("a decorated title is rewritten");
+        };
+
+        assert_eq!(replacement.len(), 4);
+        assert_eq!(header(&replacement[0]).0, 30, "the rewritten title");
+        assert_eq!(header(&replacement[1]), (5, 0, header(&replacement[1]).2));
+        assert_eq!(header(&replacement[2]), (50, 1, header(&replacement[2]).2));
+        assert_eq!(header(&replacement[3]), (51, 3, header(&replacement[3]).2));
+        assert!(
+            session_management::state(&mut conn)
+                .associations
+                .contains_key(&30),
+            "the toplevel is associated once"
+        );
+    }
+
+    #[test]
+    fn a_bare_title_does_not_associate_a_window() {
+        let _serial = serial();
+        session_management::reset_for_test();
+        let mut conn = WaylandConn::new();
+        let title = message(30, REQ_SET_TITLE, &wl_string("Bare"));
+        assert!(matches!(
+            on_set_title(Some(42), &mut conn, &title, &mut Effects::default()),
+            Action::Forward
+        ));
     }
 
     #[test]

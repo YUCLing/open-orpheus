@@ -20,6 +20,7 @@ import {
   resizeLayerSurface,
 } from "../native";
 import type { LayerShellOptions } from "../native";
+import { getWindowPlacement } from "../placement";
 import {
   associateWindow,
   dissociateWindow,
@@ -51,6 +52,8 @@ export abstract class ManagedWindow<
   private _window: TWindow | null = null;
   private _data: Record<string, unknown> = Object.create(null);
   private _title = "";
+  /** The cross-session placement key, when this window opted in. */
+  private _sessionKey: string | null = null;
 
   private _lastOnClosedListener: (() => void) | null = null;
   /** Detaches every listener this wrapper attached to the bound window. */
@@ -157,6 +160,11 @@ export abstract class ManagedWindow<
   private readonly _resizeListener = () => {
     this.setMenu(undefined);
   };
+  // Placement is recorded from the continuous move/resize events and once more
+  // on close. The backend debounces the disk write.
+  private readonly _placementListener = () => {
+    this.savePlacement();
+  };
   private readonly _showListener = () => {
     const wnd = this._window;
     if (!wnd) return;
@@ -197,6 +205,9 @@ export abstract class ManagedWindow<
   ): ReadonlyArray<readonly [string, (...args: never[]) => void]> {
     const listeners: Array<readonly [string, (...args: never[]) => void]> = [
       ["resize", this._resizeListener],
+      ["resize", this._placementListener],
+      ["move", this._placementListener],
+      ["close", this._placementListener],
       ["maximize", this._maximizeListener],
       ["unmaximize", this._unmaximizeListener],
       ["enter-full-screen", this._enterFullScreenListener],
@@ -302,10 +313,15 @@ export abstract class ManagedWindow<
     // not only after construction: the proxy needs the id to select its role.
     const { title, ...rest } = options;
     if (title !== undefined) this._title = title;
+    // The placement backend may restore bounds and must see the window id and
+    // session name before the surface (and its toplevel) exists.
+    const placement = this._sessionKey ? getWindowPlacement() : null;
+    const prepared =
+      placement && this._sessionKey ? placement.prepare(this.id, this._sessionKey, rest) : rest;
     let wnd: BrowserWindow;
     try {
       wnd = new BrowserWindow(
-        merge(merge({}, rest), {
+        merge(merge({}, prepared), {
           title: this.decoratedTitle(),
           webPreferences: { disableWakeLocks: true },
         })
@@ -314,10 +330,12 @@ export abstract class ManagedWindow<
       // The policy may have been registered before the window existed; a window
       // that was never created must not leave one behind.
       registerLayerShellPolicy(this.id, null);
+      if (placement && this._sessionKey) placement.release(this.id, this._sessionKey);
       LOGGER.error({ err: toError(error), windowId: this.id }, "Failed to create managed window");
       throw error;
     }
     this.window = wnd as TWindow;
+    if (placement && this._sessionKey) placement.bind(this.id, this._sessionKey, wnd);
     this.applyTitle();
     LOGGER.debug({ windowId: this.id }, "Managed window created");
     return wnd;
@@ -337,6 +355,27 @@ export abstract class ManagedWindow<
    */
   setLayerShell(options: LayerShellOptions | null): boolean {
     return registerLayerShellPolicy(this.id, options);
+  }
+
+  /**
+   * Opt this window into cross-session placement under a stable `key`.
+   *
+   * Call before the window is created. On Wayland the key becomes the
+   * `xdg-session-management` toplevel name; elsewhere it indexes the stored
+   * normal bounds. Only singleton windows with a meaningful position should
+   * opt in.
+   */
+  protected useWindowSession(key: string): void {
+    if (!key) throw new Error("A window session key is required");
+    this._sessionKey = key;
+  }
+
+  /** Record the window's current normal bounds with the placement backend. */
+  savePlacement(): void {
+    if (!this._sessionKey) return;
+    const wnd = this.liveWindow();
+    if (!(wnd instanceof BrowserWindow)) return;
+    getWindowPlacement().save(this._sessionKey, wnd);
   }
 
   /**
@@ -362,6 +401,7 @@ export abstract class ManagedWindow<
    */
   releaseNativeState(): void {
     forgetWindowState(this.id);
+    if (this._sessionKey) getWindowPlacement().release(this.id, this._sessionKey);
   }
 
   /** The bound window, or `null` once it is gone. Never a destroyed window. */
@@ -430,6 +470,7 @@ export abstract class ManagedWindow<
 
   private releaseWindow(wnd: TWindow) {
     if (this._window !== wnd) return;
+    if (this._sessionKey) getWindowPlacement().release(this.id, this._sessionKey);
     // The setter releases the binding and the listeners.
     this.window = null;
     LOGGER.debug({ windowId: this.id }, "Managed window closed");
@@ -549,6 +590,10 @@ export abstract class ManagedWindow<
     // A popup belongs to the old surface, not to the replacement wrapper.
     this.setMenu(undefined);
     destination.setMenu(undefined);
+    if (this._sessionKey !== null) {
+      destination._sessionKey = this._sessionKey;
+    }
+    this._sessionKey = null;
     const merged: Record<string, unknown> = Object.create(null);
     Object.assign(merged, destination._data, this._data);
     destination._data = merged;

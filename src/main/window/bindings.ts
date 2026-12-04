@@ -234,3 +234,34 @@ export function getCursorPosition(): [number, number] | null {
   if (!compositor) throw new Error("Only supports Linux");
   return compositor.getCursorPosition();
 }
+
+// --- window placement (Linux session management) ---------------------------
+
+export type WindowSessionCapability = CompositorBinding.WindowSessionCapability;
+
+/** Why the application asks the compositor for a session. */
+export type WindowSessionReason = "Launch" | "Recover" | "SessionRestore";
+
+/** Store the stable session id used by `xdg-session-management`. */
+export function configureWindowSession(
+  sessionId: string,
+  reason: WindowSessionReason = "Launch"
+): boolean {
+  if (!compositor) return false;
+  return compositor.configureWindowSession(
+    sessionId,
+    reason as unknown as CompositorBinding.WindowSessionReason
+  );
+}
+
+/** Register (or clear) the stable session name of a managed window. */
+export function setWindowSessionName(windowId: string, name: string | null): boolean {
+  return compositor ? compositor.setWindowSessionName(windowId, name ?? undefined) : false;
+}
+
+/** Whether `xdg-session-management` is available for placement. */
+export function getWindowSessionCapability(): WindowSessionCapability {
+  return compositor
+    ? compositor.getWindowSessionCapability()
+    : { supported: false, reason: "not-wayland" };
+}

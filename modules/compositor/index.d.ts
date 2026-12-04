@@ -27,6 +27,20 @@ export declare function captureWindowTouch(windowId: string, callback: (x: numbe
 export declare function clearWindowPopupPolicy(targetWindowId: string): boolean
 
 /**
+ * Configure the stable session id used by `xdg-session-management`.
+ *
+ * The application generates and persists the id, then sets it here before its
+ * first managed window exists. The proxy creates the compositor-side session
+ * lazily, when the first named toplevel is about to be committed, and reuses
+ * it for every later window.
+ *
+ * `supported` is reported separately by [`get_window_session_capability`]; a
+ * compositor that does not advertise the protocol simply never gets the
+ * requests.
+ */
+export declare function configureWindowSession(sessionId: string, reason?: WindowSessionReason | undefined | null): boolean
+
+/**
  * Attach the managed window id to a title, the way the proxy expects it.
  *
  * The window id rides in front of the real title, separated from it by
@@ -83,6 +97,15 @@ export declare function getUniqueDisplayId(displayId: number): string | null
  * or the compositor is too old to expose the mapping.
  */
 export declare function getWindowOutputDisplayId(windowId: string): number | null
+
+/**
+ * Whether `xdg-session-management` can be used for window placement.
+ *
+ * This answers for protocol availability only. A compositor is free to
+ * persist only part of a window's state, so `supported` does not guarantee
+ * that a position is restored.
+ */
+export declare function getWindowSessionCapability(): WindowSessionCapability
 
 /**
  * Whether the session's display server is Wayland.
@@ -245,6 +268,16 @@ export declare function setWindowLayerShellSize(windowId: string, width: number,
 export declare function setWindowPopupPolicy(targetWindowId: string, parentWindowId: string, width: number, height: number, anchorX?: number | undefined | null, anchorY?: number | undefined | null, shadowInset?: number | undefined | null, anchorRectWidth?: number | undefined | null): boolean
 
 /**
+ * Register (or clear) the stable session name of a managed window.
+ *
+ * The name is consulted once, when the decorated title names the window's
+ * toplevel. It must be unique per session; the proxy appends the managed
+ * window id when a name is used again, so a re-created window can still be
+ * tracked without colliding with the previous incarnation.
+ */
+export declare function setWindowSessionName(windowId: string, name?: string | undefined | null): boolean
+
+/**
  * Whether native xdg_popup conversion is available.
  * data and a reusable object ID. Callers must retain an overlay fallback.
  */
@@ -284,4 +317,23 @@ export declare function windowLastPressAgeMs(windowId: string): number | null
 export interface WindowPointerPosition {
   x: number
   y: number
+}
+
+export interface WindowSessionCapability {
+  supported: boolean
+  /**
+   * `"hooks-disabled"`, `"not-wayland"`, `"not-configured"` or
+   * `"protocol-unavailable"` when unsupported.
+   */
+  reason?: string
+}
+
+/** Why the application asks the compositor for a session. */
+export declare const enum WindowSessionReason {
+  /** A normal application launch. This is the default. */
+  Launch = 'Launch',
+  /** The application is recovering from a crash. */
+  Recover = 'Recover',
+  /** The application is part of a restored session. */
+  SessionRestore = 'SessionRestore',
 }
