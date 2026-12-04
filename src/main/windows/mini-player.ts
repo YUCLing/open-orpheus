@@ -478,6 +478,7 @@ function notifyMiniPlayerClose() {
 class MiniPlayerWindow extends ManagedWindow {
   constructor() {
     super();
+    this.useWindowSession("mini_player");
     this.setData("name", "mini_player");
     this.requestCloseApproval(notifyMiniPlayerClose);
     setupMiniPlayerWindow(this.createBrowserWindow(miniPlayerWindowOptions));
@@ -488,6 +489,7 @@ class MiniPlayerWindow extends ManagedWindow {
 class MiniPlayerOnDemandWindow extends OnDemandWindow {
   constructor() {
     super();
+    this.useWindowSession("mini_player");
     this.setData("name", "mini_player");
     this.requestCloseApproval(notifyMiniPlayerClose);
   }

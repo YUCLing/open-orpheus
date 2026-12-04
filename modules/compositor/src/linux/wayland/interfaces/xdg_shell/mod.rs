@@ -187,7 +187,27 @@ impl Interface for XdgToplevel {
     fn on_request(&self, ctx: &mut Ctx<'_>) -> Action {
         match ctx.msg.opcode {
             REQ_SET_TITLE => title::on_set_title(Some(ctx.fd), ctx.conn, ctx.msg, ctx.effects),
-            REQ_DESTROY => objects::on_destroy(ctx.fd, ctx.conn, ctx.msg, ctx.effects),
+            REQ_DESTROY => {
+                // Release the session handle first: its name becomes free while
+                // the compositor keeps the stored state for the next show.
+                let session_destroy =
+                    crate::linux::wayland::interfaces::session_management::on_toplevel_destroyed(
+                        ctx.conn,
+                        ctx.msg.object_id,
+                    );
+                let action = objects::on_destroy(ctx.fd, ctx.conn, ctx.msg, ctx.effects);
+                match session_destroy {
+                    Some(session_destroy) => {
+                        let mut messages = match action {
+                            Action::Replace(messages) => messages,
+                            _ => vec![ctx.msg.raw().to_vec()],
+                        };
+                        messages.push(session_destroy);
+                        Action::Replace(messages)
+                    }
+                    None => action,
+                }
+            }
             _ => Action::Forward,
         }
     }

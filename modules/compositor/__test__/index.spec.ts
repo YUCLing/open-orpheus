@@ -34,11 +34,12 @@ test("reports the display server it detected", async () => {
 });
 
 test("reports session-management capability", async () => {
-  const { getWindowSessionCapability, configureWindowSession } = await import("../index");
+  const { getWindowSessionCapability, configureWindowSession, WindowSessionReason } =
+    await import("../index");
   const capability = getWindowSessionCapability();
   expect(typeof capability.supported).toBe("boolean");
   expect(capability.reason === null || typeof capability.reason === "string").toBe(true);
-  expect(typeof configureWindowSession("test-session", "Launch")).toBe("boolean");
+  expect(typeof configureWindowSession("test-session", WindowSessionReason.Launch)).toBe("boolean");
 });
 
 test("decorates titles and reports popup capabilities", async () => {

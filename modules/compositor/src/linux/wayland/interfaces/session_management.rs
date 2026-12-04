@@ -7,6 +7,11 @@
 //! toplevel. The requests are emitted immediately after `set_title` and before
 //! the surface's first commit, which is the window `restore_toplevel` requires.
 //!
+//! A toplevel's `xdg_toplevel_session_v1` handle is destroyed together with the
+//! toplevel. The handle carries the name but not the stored state, so the name
+//! becomes free for the next incarnation while the compositor keeps the state;
+//! an on-demand window can be hidden and shown again without losing placement.
+//!
 //! The protocol objects are injected on the client's connection, so their ids
 //! come from the recycled-id pool and every event the compositor sends for them
 //! is suppressed by the dispatcher. A request that the compositor would answer
@@ -189,6 +194,14 @@ pub(crate) fn owns_session(fd: RawFd) -> bool {
 // endregion
 // region: Per-connection state
 
+/// A live toplevel and the injected `xdg_toplevel_session_v1` that owns its
+/// name. The handle is destroyed with the toplevel so the name becomes free
+/// for its next incarnation while the compositor keeps the stored state.
+pub(crate) struct Association {
+    pub(crate) name: String,
+    pub(crate) toplevel_session: u32,
+}
+
 #[derive(Default)]
 pub(crate) struct SessionState {
     /// The registry global `(name, version)` advertised by the compositor.
@@ -199,11 +212,9 @@ pub(crate) struct SessionState {
     /// Ordinary toplevels the compositor actually created, and the surface they
     /// belong to. Reserved or converted toplevels are never entered here.
     pub(crate) real_toplevels: HashMap<u32, u32>,
-    /// Toplevels that already have a session association.
-    pub(crate) associated_toplevels: HashSet<u32>,
-    /// Toplevel names already granted in this session.
-    pub(crate) used_names: HashSet<String>,
-    /// How many replacements of an already-used name have been granted.
+    /// Live toplevels and the session handle that keeps their name.
+    pub(crate) associations: HashMap<u32, Association>,
+    /// How many replacements of a name that is still live have been granted.
     pub(crate) incarnations: u32,
     /// Surfaces that have seen a commit, so a late title cannot attempt a
     /// restore after mapping.
@@ -232,8 +243,14 @@ pub(crate) fn protocol_available() -> bool {
 }
 
 /// Record the ordinary toplevel the client just created.
+///
+/// A surface can carry a new toplevel after an on-demand window is hidden and
+/// shown again. The "already committed" fact belongs to the role object, not
+/// the surface, so a fresh toplevel gets a fresh chance to restore.
 pub(crate) fn note_toplevel(conn: &mut WaylandConn, wl_surface: u32, toplevel: u32) {
-    state(conn).real_toplevels.insert(toplevel, wl_surface);
+    let state = state(conn);
+    state.real_toplevels.insert(toplevel, wl_surface);
+    state.committed_surfaces.remove(&wl_surface);
 }
 
 /// Record that a toplevel's surface has committed, so a later title uses
@@ -262,14 +279,27 @@ pub(crate) fn forget_surface(conn: &mut WaylandConn, wl_surface: u32) {
         .collect();
     for toplevel in toplevels {
         state.real_toplevels.remove(&toplevel);
-        state.associated_toplevels.remove(&toplevel);
+        state.associations.remove(&toplevel);
     }
 }
 
 pub(crate) fn forget_toplevel(conn: &mut WaylandConn, toplevel: u32) {
     let state = state(conn);
     state.real_toplevels.remove(&toplevel);
-    state.associated_toplevels.remove(&toplevel);
+    state.associations.remove(&toplevel);
+}
+
+/// Stop tracking a toplevel that the client is destroying.
+///
+/// The returned request destroys its `xdg_toplevel_session_v1`. The compositor
+/// keeps the stored state (only `remove_toplevel` deletes it), but the name is
+/// no longer held by a live handle, so the next incarnation can restore it.
+pub(crate) fn on_toplevel_destroyed(
+    conn: &mut WaylandConn,
+    toplevel: u32,
+) -> Option<Vec<u8>> {
+    let association = state(conn).associations.remove(&toplevel)?;
+    Some(message(association.toplevel_session, 0, &[]))
 }
 
 // endregion
@@ -455,20 +485,24 @@ pub(crate) fn on_window_named(
     let Some(wl_surface) = session.real_toplevels.get(&toplevel).copied() else {
         return Vec::new();
     };
-    if session.associated_toplevels.contains(&toplevel) {
+    if session.associations.contains_key(&toplevel) {
         return Vec::new();
     }
     if !claims_session(fd) {
         return Vec::new();
     }
 
-    let base_used = session.used_names.contains(&name);
+    let base_used = session
+        .associations
+        .values()
+        .any(|association| association.name == name);
     let committed = session.committed_surfaces.contains(&wl_surface);
     let existing_session_id = session.session_id;
     let needs_session = existing_session_id.is_none();
 
-    // The first use of a name restores; every later incarnation must use a new
-    // name, because the protocol refuses a name that is already in the session.
+    // A name that is not held by a live toplevel restores. While it is held,
+    // another window must use a new name because the protocol refuses a name
+    // that is already in the session.
     let (association_name, restore, incarnation) = if base_used {
         let incarnation = session.incarnations.saturating_add(1);
         (format!("{name}#{window_id}-{incarnation}"), false, Some(incarnation))
@@ -525,8 +559,13 @@ pub(crate) fn on_window_named(
             session.manager_id = Some(manager_id);
             session.session_id = Some(session_id);
         }
-        session.associated_toplevels.insert(toplevel);
-        session.used_names.insert(association_name);
+        session.associations.insert(
+            toplevel,
+            Association {
+                name: association_name,
+                toplevel_session: toplevel_session_id,
+            },
+        );
         if let Some(incarnation) = incarnation {
             session.incarnations = incarnation;
         }
@@ -643,7 +682,7 @@ mod tests {
 
         *lock(config_slot()) = None;
         assert!(on_window_named(FD, &mut conn, 30, "window-1").is_empty());
-        assert!(state_ref(&conn).unwrap().associated_toplevels.is_empty());
+        assert!(state_ref(&conn).unwrap().associations.is_empty());
     }
 
     #[test]
@@ -654,8 +693,8 @@ mod tests {
         assert!(on_window_named(FD, &mut conn, 30, "window-1").is_empty());
         let session = state_ref(&conn).unwrap();
         assert!(session.manager_id.is_none());
-        assert!(session.associated_toplevels.is_empty());
-        assert!(session.used_names.is_empty());
+        assert!(session.associations.is_empty());
+        assert!(session.associations.is_empty(), "no name was granted");
         assert!(!owns_session(FD));
     }
 
@@ -674,7 +713,7 @@ mod tests {
         note_toplevel(&mut other, 20, 40);
 
         assert!(on_window_named(OTHER_FD, &mut other, 40, "window-1").is_empty());
-        assert!(state_ref(&other).unwrap().associated_toplevels.is_empty());
+        assert!(state_ref(&other).unwrap().associations.is_empty());
         assert!(owns_session(FD));
     }
 
@@ -743,15 +782,65 @@ mod tests {
     }
 
     #[test]
-    fn forgetting_a_toplevel_drops_its_association_but_not_its_name() {
+    fn forgetting_a_toplevel_drops_its_association_and_name() {
         let (_serial, mut conn) = fixture();
         assert!(!on_window_named(FD, &mut conn, 30, "window-1").is_empty());
 
         forget_toplevel(&mut conn, 30);
         let session = state_ref(&conn).unwrap();
         assert!(!session.real_toplevels.contains_key(&30));
-        assert!(!session.associated_toplevels.contains(&30));
-        assert!(session.used_names.contains("main"), "the name stays taken");
+        assert!(!session.associations.contains_key(&30));
+    }
+
+    #[test]
+    fn a_toplevel_destroy_emits_the_session_handle_destroy() {
+        let (_serial, mut conn) = fixture();
+        assert!(!on_window_named(FD, &mut conn, 30, "window-1").is_empty());
+        conn.ifaces.insert(30, Iface::XdgToplevel);
+
+        let msg = test_message(30, 0, &[]);
+        let action = crate::linux::wayland::dispatch::dispatch_request(
+            FD,
+            &mut conn,
+            &msg,
+            &mut Default::default(),
+        );
+        let crate::linux::wayland::dispatch::Action::Replace(messages) = action else {
+            panic!("the destroy is emitted with the session handle");
+        };
+        assert_eq!(
+            messages,
+            vec![msg.raw().to_vec(), test_message(52, 0, &[]).raw().to_vec()]
+        );
+        assert!(state_ref(&conn).unwrap().associations.is_empty());
+    }
+
+    #[test]
+    fn a_destroyed_toplevel_frees_its_name_for_the_next_show() {
+        let (_serial, mut conn) = fixture();
+        assert!(!on_window_named(FD, &mut conn, 30, "window-1").is_empty());
+        note_commit(&mut conn, 10);
+
+        let destroy = on_toplevel_destroyed(&mut conn, 30).expect("the handle is destroyed");
+        assert_eq!(destroy, test_message(52, 0, &[]).raw());
+        assert!(state_ref(&conn).unwrap().associations.is_empty());
+
+        // Chromium reuses the same wl_surface when the window is shown again.
+        // The new role object has not committed yet, so it restores the base
+        // name instead of adding a unique one.
+        note_toplevel(&mut conn, 10, 31);
+        let out = on_window_named(FD, &mut conn, 31, "window-1");
+        let messages = crate::linux::wayland::codec::decode(&out.concat()).0;
+        assert_eq!(messages.len(), 1, "the session already exists");
+        assert_eq!(messages[0].opcode, REQ_RESTORE_TOPLEVEL);
+
+        let mut body = word(53);
+        body.extend_from_slice(&word(31));
+        body.extend_from_slice(&wl_string("main"));
+        assert_eq!(
+            messages[0].raw(),
+            test_message(51, REQ_RESTORE_TOPLEVEL, &body).raw()
+        );
     }
 
     #[test]

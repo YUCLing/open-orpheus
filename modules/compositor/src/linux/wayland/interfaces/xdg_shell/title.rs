@@ -159,8 +159,8 @@ mod tests {
         assert_eq!(header(&replacement[3]), (51, 3, header(&replacement[3]).2));
         assert!(
             session_management::state(&mut conn)
-                .associated_toplevels
-                .contains(&30),
+                .associations
+                .contains_key(&30),
             "the toplevel is associated once"
         );
     }

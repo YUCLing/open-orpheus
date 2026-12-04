@@ -34,22 +34,22 @@ everything it does:
 
 ### What lives where
 
-| State                                                           | Key                                | Lives until                  |
-| --------------------------------------------------------------- | ---------------------------------- | ---------------------------- |
-| `SurfaceState::surface_ids`                                     | `wl_surface` → managed id          | the surface is destroyed     |
-| `RoleState::surface_roles`                                      | `wl_surface` → `SurfaceRole`       | the surface is destroyed     |
-| `OutputState::outputs`                                          | `Display.id` → `wl_output` objects | the global is withdrawn      |
-| `LayerShellState::layer_windows`, `wl_to_layer`, `xdg_to_layer` | the per-show role objects          | the role object is destroyed |
-| `SurfaceState::surface_outputs`                                 | `wl_surface` → entered outputs     | the surface is destroyed     |
-| `LayerShellState::layer_sizes`                                  | `wl_surface` → pending `set_size`  | the next commit              |
-| `RoleState::pending_role`                                       | the open role transaction          | it is decided                |
-| `WINDOW_ROLES`                                                  | managed id → the role it asked for | consumed, or cleared         |
-| `RECORDED_INPUT_REGIONS`                                        | managed id → input region          | cleared by the application   |
-| `ObjectState::injected_ids`, `stolen_ids`                       | the proxy's own object ids         | the id is recycled           |
-| `SessionState` (manager/session ids, toplevels, names)           | the live connection                | the connection closes        |
+| State                                                           | Key                                | Lives until                   |
+| --------------------------------------------------------------- | ---------------------------------- | ----------------------------- |
+| `SurfaceState::surface_ids`                                     | `wl_surface` → managed id          | the surface is destroyed      |
+| `RoleState::surface_roles`                                      | `wl_surface` → `SurfaceRole`       | the surface is destroyed      |
+| `OutputState::outputs`                                          | `Display.id` → `wl_output` objects | the global is withdrawn       |
+| `LayerShellState::layer_windows`, `wl_to_layer`, `xdg_to_layer` | the per-show role objects          | the role object is destroyed  |
+| `SurfaceState::surface_outputs`                                 | `wl_surface` → entered outputs     | the surface is destroyed      |
+| `LayerShellState::layer_sizes`                                  | `wl_surface` → pending `set_size`  | the next commit               |
+| `RoleState::pending_role`                                       | the open role transaction          | it is decided                 |
+| `WINDOW_ROLES`                                                  | managed id → the role it asked for | consumed, or cleared          |
+| `RECORDED_INPUT_REGIONS`                                        | managed id → input region          | cleared by the application    |
+| `ObjectState::injected_ids`, `stolen_ids`                       | the proxy's own object ids         | the id is recycled            |
+| `SessionState` (manager/session ids, toplevels, names)          | the live connection                | the connection closes         |
 | `SESSION_CONFIG`                                                | the process                        | the application sets it again |
-| `WINDOW_SESSION_NAMES`                                          | managed window id                  | transferred or forgotten     |
-| `SESSION_OWNER`                                                 | the process                        | the owning connection closes |
+| `WINDOW_SESSION_NAMES`                                          | managed window id                  | transferred or forgotten      |
+| `SESSION_OWNER`                                                 | the process                        | the owning connection closes  |
 
 There is no `managed id → surface` map: that would duplicate `surface_ids` with
 its own invalidation rules, so `state::window_surface` derives it by scanning the
@@ -325,9 +325,11 @@ window id:
   before the first window exists. `reason` is `Launch`, `Recover` or
   `SessionRestore`.
 - `setWindowSessionName(windowId, name)` registers (or clears) a window's name.
-  The first association restores that name; a later incarnation of the same name
-  is added as `name#<managed window id>-<incarnation>` so the protocol never
-  sees a duplicate, including after an on-demand window is re-created.
+  The first association restores that name. While a name is still held by a
+  live toplevel, another window asking for it is added as
+  `name#<managed window id>-<incarnation>` so the protocol never sees a
+  duplicate. Once that toplevel is destroyed, the name is free again and the
+  next incarnation restores under the base name.
 - `getWindowSessionCapability()` reports `supported`, or one of
   `hooks-disabled`, `not-wayland`, `not-configured` and
   `protocol-unavailable`.
@@ -340,8 +342,15 @@ committed yet. The proxy emits, immediately after the rewritten title:
 
 1. `wl_registry.bind(xdg_session_manager_v1)` and
    `xdg_session_manager_v1.get_session(...)`, once per connection;
-2. `xdg_session_v1.restore_toplevel(...)` for the first use of a name, or
-   `xdg_session_v1.add_toplevel(...)` for a later incarnation.
+2. `xdg_session_v1.restore_toplevel(...)` for a name that is not currently
+   held by a live toplevel, or `xdg_session_v1.add_toplevel(...)` while it is.
+
+On `xdg_toplevel.destroy` the proxy also destroys that toplevel's
+`xdg_toplevel_session_v1` handle. The handle owns the name but not the stored
+state (`remove_toplevel` is what deletes state), so destroying it frees the name
+while the compositor keeps the data. An on-demand window that is hidden and
+shown again therefore restores under the same name; a second window created
+while the first is still alive gets a unique name instead.
 
 The order matters: `restore_toplevel` must reach the compositor before the
 surface's first commit, and the role transaction may still be holding that

@@ -137,6 +137,7 @@ function setupMainWindow(mainWindow: MainWindow) {
 export class MainWindow extends ManagedWindow {
   constructor() {
     super();
+    this.useWindowSession("main");
     // Closing the main window asks the app to shut down; quitting closes it.
     this.requestCloseApproval(() => this.send("channel.call", "winhelper.onclose"));
     this.createBrowserWindow(mainWindowOptions);
