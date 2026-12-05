@@ -58,7 +58,6 @@
   "dependencies": {
     "@keyv/sqlite": "6.1.0",
     "@silvia-odwyer/photon-node": "^0.3.4",
-    "@types/cookie": "^0.6.0",
     "@types/node": "^25.9.12",
     "@types/unzipper": "^0.10.11",
     "cookie": "^2.0.2",

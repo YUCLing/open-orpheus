@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   readdirSync,
+  realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -661,13 +662,14 @@ function assertDeclaredDependencies(hostDir: string): void {
   // Declaring the runtime package is not enough when its types live in a
   // separate @types package: an external consumer will not install that
   // package unless it is also a dependency here.
+  const compilerOptions = readCompilerOptions(ROOT);
   const missingTypes = new Map<string, Set<string>>();
   for (const file of walk(hostDir)) {
     if (!file.endsWith(".d.ts")) continue;
     const source = readFileSync(file, "utf8");
     for (const specifier of externalSpecifiers(source)) {
       if (!declared.has(specifier) || specifier.startsWith("@types/")) continue;
-      if (packageHasTypes(specifier)) continue;
+      if (packageHasTypes(specifier, compilerOptions)) continue;
       const typePackage = typesPackageName(specifier);
       if (declared.has(typePackage)) continue;
       let files = missingTypes.get(typePackage);
@@ -687,19 +689,50 @@ function assertDeclaredDependencies(hostDir: string): void {
   );
 }
 
-function packageHasTypes(specifier: string): boolean {
+function packageHasTypes(specifier: string, options: ts.CompilerOptions): boolean {
+  let manifest: { types?: unknown; typings?: unknown; exports?: unknown };
   try {
-    const manifest = JSON.parse(
+    manifest = JSON.parse(
       readFileSync(path.join(ROOT, "node_modules", specifier, "package.json"), "utf8")
-    ) as { types?: unknown; typings?: unknown; exports?: unknown };
-    if (typeof manifest.types === "string" || typeof manifest.typings === "string") {
-      return true;
-    }
-    return exportsHaveTypes(manifest.exports);
+    ) as typeof manifest;
   } catch {
     // If the package is not installed, the runtime declaration check above is
     // the better place to fail.
     return true;
+  }
+
+  if (typeof manifest.types === "string" || typeof manifest.typings === "string") {
+    return true;
+  }
+  if (exportsHaveTypes(manifest.exports)) return true;
+  return shipsOwnDeclarations(specifier, options);
+}
+
+/**
+ * Detect packages that ship declarations without advertising them.
+ *
+ * `cookie` v2 is the motivating case: its manifest exposes
+ * `"exports": "./dist/index.js"` with no `types` entry, but TypeScript resolves
+ * the sibling `dist/index.d.ts`. Resolving the specifier the same way the
+ * emitted declarations will be consumed is the only reliable check. The
+ * resolved file must live inside the package itself, because a fallback hit in
+ * `@types/` still means the SDK would need that package declared.
+ */
+function shipsOwnDeclarations(specifier: string, options: ts.CompilerOptions): boolean {
+  const resolved = ts.resolveModuleName(
+    specifier,
+    path.join(ROOT, "__plugin-api_dependency_probe__.ts"),
+    options,
+    ts.sys
+  ).resolvedModule;
+  if (!resolved || !resolved.resolvedFileName.endsWith(".d.ts")) return false;
+
+  try {
+    const packageDir = realpathSync(path.join(ROOT, "node_modules", specifier));
+    const relative = path.relative(packageDir, realpathSync(resolved.resolvedFileName));
+    return !relative.startsWith("..") && !path.isAbsolute(relative);
+  } catch {
+    return false;
   }
 }
 
