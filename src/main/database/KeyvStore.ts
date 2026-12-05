@@ -20,6 +20,16 @@ export type Store<S extends StoreSchema> = {
   set<K extends string>(key: K, value: StoreValue<S, K>, ttl?: number): Promise<boolean>;
 } & Omit<Keyv, "get" | "set" | "getMany">;
 
+/**
+ * A default only counts when the key is declared on the defaults object itself.
+ * Inherited keys (`constructor`, `toString`, `__proto__`, ...) must read as
+ * "no default", otherwise a store without defaults returns functions or the
+ * prototype object for them.
+ */
+function defaultFor(defaults: Record<string, unknown>, key: string): unknown {
+  return Object.hasOwn(defaults, key) ? defaults[key] : undefined;
+}
+
 export interface StoreOptions {
   /** Value returned for a key that is not stored yet. */
   defaults?: Record<string, unknown>;
@@ -52,7 +62,7 @@ export function createKeyvStore<S extends StoreSchema>(
   keyv.get = async (keyOrKeys) => {
     if (Array.isArray(keyOrKeys)) return get(keyOrKeys);
     const value = await get(keyOrKeys);
-    const fallback = defaults[keyOrKeys];
+    const fallback = defaultFor(defaults, keyOrKeys);
     return value === undefined && fallback !== undefined ? fallback : value;
   };
 
@@ -60,7 +70,7 @@ export function createKeyvStore<S extends StoreSchema>(
   keyv.getMany = async (keys) => {
     const values = await getMany(keys);
     keys.forEach((key, index) => {
-      const fallback = defaults[key];
+      const fallback = defaultFor(defaults, key);
       if (values[index] === undefined && fallback !== undefined) values[index] = fallback;
     });
     return values;
