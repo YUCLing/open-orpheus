@@ -18,7 +18,7 @@ import registerAsProtocolClient, {
   isProtocolClient,
   unregisterAsProtocolClient,
 } from "../protocol";
-import { registerSettingsHandlers } from "../bridge/modules/settings";
+import { registerSettingsHandlers } from "../bridge/modules/stores";
 import { font } from "../gui";
 import { BasicManagedWindow, ManagedWindow } from "../window";
 import showPluginManagerWindow from "./plugin-manager";
