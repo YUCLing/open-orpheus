@@ -6,7 +6,7 @@ import vm from "node:vm";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { BrowserWindow } from "electron";
+import { BrowserWindow, screen } from "electron";
 
 /** Every TypeScript source file under `dir`, recursively. */
 async function collectSourceFiles(dir: string): Promise<string[]> {
@@ -25,6 +25,7 @@ async function collectSourceFiles(dir: string): Promise<string[]> {
 interface FakeWindowHandle {
   emit(event: string, ...args: unknown[]): void;
   destroyed: boolean;
+  bounds: { x: number; y: number; width: number; height: number };
   /** What the window was constructed with. */
   options: unknown;
 }
@@ -104,6 +105,10 @@ vi.mock("../../src/main/window/placement", () => ({
   }),
 }));
 
+vi.mock("../../src/main/windows/mini-player", () => ({
+  window: { hide: vi.fn(() => Promise.resolve()) },
+}));
+
 vi.mock("../../src/main/lifecycle", () => ({
   LifecycleState: {
     Starting: 0,
@@ -132,6 +137,7 @@ vi.mock("electron", () => {
     ipc = new FakeIpc();
     setWindowOpenHandler = vi.fn();
     send = vi.fn();
+    isDestroyed = vi.fn(() => false);
   }
 
   class FakeBrowserWindow {
@@ -160,9 +166,12 @@ vi.mock("electron", () => {
     }
 
     bounds: { x: number; y: number; width: number; height: number };
+    minimized = false;
     getBounds() {
       return { ...this.bounds };
     }
+    getContentBounds = vi.fn(() => ({ ...this.bounds }));
+    isMinimized = vi.fn(() => this.minimized);
     getNormalBounds() {
       return { ...this.bounds };
     }
@@ -259,6 +268,7 @@ vi.mock("electron", () => {
   return {
     app: { on: hoisted.appOn, whenReady: hoisted.whenReady },
     BrowserWindow: FakeBrowserWindow,
+    screen: { getDisplayMatching: vi.fn(() => ({ scaleFactor: 1 })) },
     shell: { openExternal: vi.fn() },
   };
 });
@@ -273,6 +283,7 @@ import {
 import "../../src/main/window/bootstrap";
 import type { LayerShellOptions } from "../../src/main/window/bindings";
 import type AppMenu from "../../src/main/menu";
+import { MainWindow } from "../../src/main/windows/main";
 
 const WAYLAND = 0;
 const X11 = 1;
@@ -1214,5 +1225,74 @@ describe("ManagedWindow title", () => {
 
     expect(next.title).toBe("Kept");
     expect(asFake(next.window).title).toBe(hoisted.decorateTitle(next.id, "Kept"));
+  });
+});
+
+describe("MainWindow size reporting", () => {
+  function createMainWindow() {
+    const main = new MainWindow();
+    const wnd = asFake(main.window);
+    wnd.bounds = { x: 0, y: 0, width: 1254, height: 762 };
+    const send = wnd.webContents.send as unknown as ReturnType<typeof vi.fn>;
+    send.mockClear();
+    return { main, wnd, send };
+  }
+
+  it("reports the state when a maximized window is restored", () => {
+    const { main, wnd, send } = createMainWindow();
+
+    wnd.emit("unmaximize");
+
+    expect(send.mock.calls).toEqual([
+      [
+        "channel.call",
+        "winhelper.onsizeWindowDone",
+        { top: 0, left: 0, right: 1254, bottom: 762, deviceScaleFactor: 1 },
+      ],
+      ["channel.call", "winhelper.onSizeStatus", "restore", 1254, 762, 1],
+    ]);
+    // The size sync comes first so the page validates the status against the
+    // size it was just given, and both messages share one measurement.
+    expect(wnd.getContentBounds).toHaveBeenCalledTimes(1);
+    main.destroy();
+  });
+
+  it("reports physical pixels at a fractional scale factor", () => {
+    vi.mocked(screen.getDisplayMatching).mockReturnValueOnce({ scaleFactor: 1.25 } as never);
+    const { main, wnd, send } = createMainWindow();
+
+    wnd.emit("unmaximize");
+
+    expect(send.mock.calls).toEqual([
+      [
+        "channel.call",
+        "winhelper.onsizeWindowDone",
+        { top: 0, left: 0, right: 1567.5, bottom: 952.5, deviceScaleFactor: 1.25 },
+      ],
+      ["channel.call", "winhelper.onSizeStatus", "restore", 1567.5, 952.5, 1.25],
+    ]);
+    main.destroy();
+  });
+
+  it("reports on resized where the platform emits it", () => {
+    hoisted.platform.mockReturnValue("win32");
+    const { main, wnd, send } = createMainWindow();
+
+    wnd.emit("resized");
+
+    expect(send).toHaveBeenCalledTimes(2);
+    main.destroy();
+  });
+
+  it("does not report on every resize tick on Linux, only at resize end", () => {
+    vi.useFakeTimers();
+    const { main, wnd, send } = createMainWindow();
+
+    wnd.emit("resize");
+    expect(send).not.toHaveBeenCalled();
+
+    vi.advanceTimersByTime(150);
+    expect(send).toHaveBeenCalledTimes(2);
+    main.destroy();
   });
 });
