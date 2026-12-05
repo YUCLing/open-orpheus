@@ -66,6 +66,37 @@
   </screenshots>
 
   <releases>
+    <release version="0.22.0" date="2026-12-05">
+      <url type="details">https://github.com/YUCLing/open-orpheus/releases/tag/v0.22.0</url>
+      <description>
+        <ul>
+          <li>Color picker now supports picking colors directly from the screen.</li>
+          <li xml:lang="zh-CN">颜色选择器支持从屏幕选取颜色。</li>
+          <li>Window position is now remembered between sessions.</li>
+          <li xml:lang="zh-CN">现在会记忆窗口位置。</li>
+          <li>Color picker now offers preset colors and a color history.</li>
+          <li xml:lang="zh-CN">颜色选择器新增预设颜色和历史记录。</li>
+          <li>Fixed Discord sometimes showing a stale status.</li>
+          <li xml:lang="zh-CN">修复 Discord 有时显示过期状态的问题。</li>
+          <li>Fixed the visibility of the color picker menu.</li>
+          <li xml:lang="zh-CN">修复颜色选择器菜单的可见性问题。</li>
+          <li>Fixed the main window state potentially getting out of sync.</li>
+          <li xml:lang="zh-CN">修复主窗口状态可能不同步的问题。</li>
+          <li>Fixed an unload deprecation warning.</li>
+          <li xml:lang="zh-CN">修复 unload 弃用警告。</li>
+          <li>New application icon.</li>
+          <li xml:lang="zh-CN">新的应用图标。</li>
+          <li>Full source code packages are now published with releases.</li>
+          <li xml:lang="zh-CN">发布时现在会提供完整源码包。</li>
+          <li>Improved the Discord status plugin.</li>
+          <li xml:lang="zh-CN">优化 Discord 状态插件。</li>
+          <li>Updated the resource package to 3.1.44.</li>
+          <li xml:lang="zh-CN">更新资源包到 3.1.44。</li>
+          <li>Updated dependencies and Electron.</li>
+          <li xml:lang="zh-CN">更新依赖和 Electron。</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.21.0" date="2026-11-30">
       <url type="details">https://github.com/YUCLing/open-orpheus/releases/tag/v0.21.0</url>
       <description>

@@ -1,3 +1,17 @@
+* Sat Dec 5 2026 YUCLing <luotianyi@luotianyi.me> - 0.22.0-1
+- Color picker now supports picking colors directly from the screen.
+- Window position is now remembered between sessions.
+- Color picker now offers preset colors and a color history.
+- Fixed Discord sometimes showing a stale status.
+- Fixed the visibility of the color picker menu.
+- Fixed the main window state potentially getting out of sync.
+- Fixed an unload deprecation warning.
+- New application icon.
+- Full source code packages are now published with releases.
+- Improved the Discord status plugin.
+- Updated the resource package to 3.1.44.
+- Updated dependencies and Electron.
+
 * Mon Nov 30 2026 YUCLing <luotianyi@luotianyi.me> - 0.21.0-1
 - Added plugin system support.
 - Added Discord Rich Presence status display.
