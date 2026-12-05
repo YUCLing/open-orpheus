@@ -61,6 +61,9 @@ registerCallHandler<["minimize" | "maximize" | "restore" | "hide" | "show"], [bo
         break;
     }
 
+    // The page's minimize guard is reset only by `onSizeStatus`, and a
+    // `restore()` on an already-normal window emits no event, so report the
+    // state explicitly instead of relying on the event.
     const managed = ManagedWindow.fromBrowserWindow(wnd);
     if (managed instanceof MainWindow) managed.sendSizeStatus();
 

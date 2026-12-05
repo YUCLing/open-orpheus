@@ -7,6 +7,7 @@ vi.mock("electron", () => ({
   screen: { getDisplayMatching: vi.fn(() => ({ scaleFactor: 2 })) },
 }));
 
+import { screen } from "electron";
 import { vol } from "memfs";
 
 import type { MetaPicture } from "music-tag-native";
@@ -23,7 +24,7 @@ import { isMusicFile } from "../../src/main/util/musicFile";
 import { selectBestMusicPic } from "../../src/main/util/musicPicture";
 import { normalizePath, sanitizeRelativePath } from "../../src/main/util/path";
 import { isAppUrl } from "../../src/main/util/url";
-import { getWindowScaleFactor } from "../../src/main/util/window";
+import { getWindowScaleFactor, getWindowSizeStatus } from "../../src/main/util/window";
 
 const onPosix = process.platform !== "win32";
 
@@ -207,6 +208,32 @@ describe("getWindowScaleFactor", () => {
   it("reports the scale factor of the matching display", () => {
     const wnd = { getBounds: () => ({ x: 0, y: 0, width: 100, height: 100 }) };
     expect(getWindowScaleFactor(wnd as never)).toBe(2);
+  });
+});
+
+describe("getWindowSizeStatus", () => {
+  function fakeWindow(overrides: { minimized?: boolean; maximized?: boolean } = {}) {
+    return {
+      getContentBounds: () => ({ x: 0, y: 0, width: 1254, height: 762 }),
+      isMinimized: () => overrides.minimized ?? false,
+      isMaximized: () => overrides.maximized ?? false,
+    };
+  }
+
+  it("reports the content size in physical pixels", () => {
+    // The page multiplies its DIP viewport by the scale factor, so 1254x762 DIP
+    // at 2x must arrive as 2508x1524.
+    expect(getWindowSizeStatus(fakeWindow() as never)).toEqual(["restore", 2508, 1524, 2]);
+  });
+
+  it("keeps fractional scale factors unrounded", () => {
+    vi.mocked(screen.getDisplayMatching).mockReturnValueOnce({ scaleFactor: 1.25 } as never);
+    expect(getWindowSizeStatus(fakeWindow() as never)).toEqual(["restore", 1567.5, 952.5, 1.25]);
+  });
+
+  it("reports the state the window is actually in", () => {
+    expect(getWindowSizeStatus(fakeWindow({ minimized: true }) as never)[0]).toBe("minimize");
+    expect(getWindowSizeStatus(fakeWindow({ maximized: true }) as never)[0]).toBe("maximize");
   });
 });
 
