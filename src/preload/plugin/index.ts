@@ -8,6 +8,7 @@ import type {
 import { serializeRuntimeState } from "@shared/plugin/runtime-state";
 import { PreloadPluginLoader, type PreloadRequire } from "./loader";
 import { createMainWorldHost } from "@preload/transports/main-world-host";
+import { disposeOnPageHide } from "@preload/transports/unload";
 import type { HubImpl } from "@shared/bridge/hub";
 import type { Realm } from "@shared/bridge/realm";
 import { createRegistry, type RegistryLoad } from "@shared/plugin/registry";
@@ -80,9 +81,11 @@ export async function installPreloadPlugins(
 
   options.onControl?.({ loader: current, ready });
 
-  window.addEventListener("unload", () => {
-    void current.deactivateAll();
-    mainWorld.dispose();
+  disposeOnPageHide({
+    dispose: () => {
+      void current.deactivateAll();
+      mainWorld.dispose();
+    },
   });
 
   // Events that arrive while the initial snapshot is loading must be applied

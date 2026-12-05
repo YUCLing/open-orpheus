@@ -78,7 +78,7 @@ const hub = createHub<Realm>();
 const main = hub.attach(new IpcRendererBridge()); // 指向主进程
 const world = hub.attach(new MainWorldBridge()); // 指向本窗口主世界
 hub.bridge(world, main, { routes: { "**": "$1" } }); // 将请求继续中继
-disposeOnUnload(hub);
+disposeOnPageHide(hub);
 
 contextBridge.exposeInMainWorld("platform", process.platform);
 contextBridge.exposeInMainWorld("versions", process.versions);
@@ -279,7 +279,7 @@ import { platform, versions } from "$lib/env";
 | 拥有者           | 释放方式                                                 |
 | ---------------- | -------------------------------------------------------- |
 | `Mount`          | 所有者（窗口关闭、功能拆除、插件 epoch）                 |
-| `Port`           | 窗口 `destroyed`、preload `unload`、`hub.dispose()`      |
+| `Port`           | 窗口 `destroyed`、preload `pagehide`、`hub.dispose()`    |
 | `Link`           | 显式 `dispose()`，或任一 port 解除附加                   |
 | 等待中的调用     | port/link 释放（`BridgeClosed`）、`cancel`，或 link 超时 |
 | 插件主世界 mount | 加载器在插件激活 epoch 结束时释放                        |
@@ -319,7 +319,7 @@ handler 抛出的错误会序列化为 `RemoteError`（若为 `BridgeError` 则�
 
 1. 在窗口 preload 中创建 hub，附加 `IpcRendererBridge` 与 `MainWorldBridge`，
    用 `{ routes: { "**": "$1" } }` 将 world 链接到 main，然后调用
-   `disposeOnUnload(hub)`。
+   `disposeOnPageHide(hub)`。
 2. 如果页面会使用 `$lib/env`，暴露 `platform` 与 `versions`。
 3. 在主进程中用 `mountIpcHandlers` 挂载该窗口的契约。
 4. 如果该窗口承载插件 realm，且已为自己的 UI 暴露 `__ooBridge`，把 `hub` 传给它；
