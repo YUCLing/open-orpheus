@@ -21,7 +21,8 @@ export function fakeMount(
   prefix: string,
   impl: Record<string, unknown>
 ): { emit: unknown; dispose(): void } {
-  const handlers = new Map<string, Handler>();
+  // Mounts accumulate: one window can serve several prefixes.
+  const handlers = registry.get(contents) ?? new Map<string, Handler>();
 
   const walk = (value: Record<string, unknown>, path: string[]): void => {
     for (const [key, child] of Object.entries(value)) {
@@ -96,11 +97,11 @@ export function createFakeWindow() {
     invoke(channel: string, ...args: unknown[]) {
       return invokeMounted(wc, channel, ...args);
     },
-    /** Fire the `closed` listener installed by the handler. */
+    /** Fire every `closed` listener installed by the handlers. */
     close() {
-      const call = on.mock.calls.find(([name]) => name === "closed");
-      if (!call) throw new Error("No closed listener registered");
-      return (call[1] as () => void)();
+      const calls = on.mock.calls.filter(([name]) => name === "closed");
+      if (calls.length === 0) throw new Error("No closed listener registered");
+      for (const [, listener] of calls) (listener as () => void)();
     },
   };
 }

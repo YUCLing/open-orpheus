@@ -331,9 +331,10 @@ app.on("ready", async () => {
     await import("./main/database").then(async (m) => {
       await m.initializeDatabases();
       await import("./main/settings").then((m) => m.initialize());
+      await import("./main/userdata").then((m) => m.initialize());
     });
 
-    LOGGER.info("Databases and settings initialized");
+    LOGGER.info("Databases and stores initialized");
 
     // Load saved window placements and claim ownership before any managed
     // window exists. The Wayland session must know its stable id first.

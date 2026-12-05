@@ -26,7 +26,7 @@ import type {
 } from "@shared/contracts/desktop-lyrics-api";
 import { registerInputRegionHandlers } from "../bridge/modules/inputRegion";
 import { registerLyricsHandlers } from "../bridge/modules/lyrics";
-import { registerSettingsHandlers } from "../bridge/modules/settings";
+import { registerSettingsHandlers } from "../bridge/modules/stores";
 import { events as settingsEvents, kv as settings } from "../settings";
 
 export const lyricsStyle: LyricsStyle = {

@@ -167,6 +167,20 @@ describe("initialize", () => {
     await expect(kv.get("nope.unknown")).resolves.toBeUndefined();
   });
 
+  it("does not use inherited object properties as defaults", async () => {
+    initialize();
+
+    await expect(kv.get("constructor")).resolves.toBeUndefined();
+    await expect(kv.get("toString")).resolves.toBeUndefined();
+    await expect(kv.get("__proto__")).resolves.toBeUndefined();
+
+    await expect(kv.getMany(["constructor", "toString", "__proto__"])).resolves.toEqual([
+      undefined,
+      undefined,
+      undefined,
+    ]);
+  });
+
   it("forwards an array request to keyv untouched", async () => {
     initialize();
     hoisted.store.get.mockResolvedValueOnce(["stored"]);
