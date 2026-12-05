@@ -83,7 +83,7 @@ const hub = createHub<Realm>();
 const main = hub.attach(new IpcRendererBridge()); // to main
 const world = hub.attach(new MainWorldBridge()); // to this window's main world
 hub.bridge(world, main, { routes: { "**": "$1" } }); // relay requests onward
-disposeOnUnload(hub);
+disposeOnPageHide(hub);
 
 contextBridge.exposeInMainWorld("platform", process.platform);
 contextBridge.exposeInMainWorld("versions", process.versions);
@@ -296,7 +296,7 @@ contract property.
 | Owns                     | Disposed by                                                    |
 | ------------------------ | -------------------------------------------------------------- |
 | `Mount`                  | Owner (window close, feature teardown, plugin epoch)           |
-| `Port`                   | Window `destroyed`, preload `unload`, `hub.dispose()`          |
+| `Port`                   | Window `destroyed`, preload `pagehide`, `hub.dispose()`        |
 | `Link`                   | Explicit `dispose()`, or when either port detaches             |
 | Pending calls            | Port/link disposal (`BridgeClosed`), `cancel`, or link timeout |
 | Plugin main-world mounts | The loader, at the end of the plugin's activation epoch        |
@@ -339,7 +339,7 @@ code preserved).
 
 1. In the window preload, create a hub, attach `IpcRendererBridge` and
    `MainWorldBridge`, link world → main with `{ routes: { "**": "$1" } }`, then
-   call `disposeOnUnload(hub)`.
+   call `disposeOnPageHide(hub)`.
 2. Expose `platform` and `versions` if the page can use `$lib/env`.
 3. Mount the window's contracts in main with `mountIpcHandlers`.
 4. If the window hosts plugin realms and already exposes `__ooBridge` for its
