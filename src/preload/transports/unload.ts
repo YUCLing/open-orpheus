@@ -3,13 +3,16 @@ export interface Disposable {
 }
 
 /**
- * Dispose `target` when this document unloads.
+ * Dispose `target` once this document is actually going away.
  *
- * Returns a function that removes the listener, for tests and HMR. Disposal
- * lives in the preload transport layer so the shared hub stays DOM-agnostic.
+ * `pagehide` replaces the deprecated `unload` event. A persisted (`bfcache`)
+ * page can be restored, so keep its bridge alive until a non-persisted hide.
  */
-export function disposeOnUnload(target: Disposable): () => void {
-  const onUnload = (): void => target.dispose();
-  window.addEventListener("unload", onUnload);
-  return () => window.removeEventListener("unload", onUnload);
+export function disposeOnPageHide(target: Disposable): () => void {
+  const onPageHide = (event: PageTransitionEvent): void => {
+    if (event.persisted) return;
+    target.dispose();
+  };
+  window.addEventListener("pagehide", onPageHide);
+  return () => window.removeEventListener("pagehide", onPageHide);
 }
