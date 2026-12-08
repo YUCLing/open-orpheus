@@ -20,6 +20,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "forge.env.d.ts", "tools/**/*.ts", "__test__/**/*.ts"],
+  "include": ["src", "forge.env.d.ts", "tools/**/*.ts", "__test__/**/*.ts", "packaging/**/*.ts"],
   "exclude": ["gui"]
 }

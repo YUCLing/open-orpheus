@@ -12,7 +12,7 @@ export async function replaceIcuData({
   buildPath: string;
   platform: string;
 }): Promise<void> {
-  const source = resolve(PROJECT_ROOT, "tools/packaging/resources/icudtl.dat");
+  const source = resolve(PROJECT_ROOT, "packaging/templates/icudtl.dat");
   if (!existsSync(source)) return;
 
   const target =

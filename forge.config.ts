@@ -7,7 +7,7 @@ import { FusesPlugin } from "@electron-forge/plugin-fuses";
 import { FuseV1Options, FuseVersion } from "@electron/fuses";
 
 import pkg from "./package.json" with { type: "json" };
-import { metadata } from "./tools/config/packaging.ts";
+import { packagingConfig } from "./packaging/config.ts";
 
 import MakerAppImage from "./tools/forge/makers/MakerAppImage.ts";
 import MakerDeb from "./tools/forge/makers/MakerDeb.ts";
@@ -43,9 +43,8 @@ const config: ForgeConfig = {
     afterCopy: [restoreDependencies, copyBuiltinPlugins],
     afterExtract: [pruneLocales, extractLicenses, replaceIcuData],
 
-    // In offline environments (e.g. flatpak sandbox), SHASUMS256.txt cannot be
-    // downloaded from GitHub. The electron zip is already verified by sha256 in
-    // generated-node-sources.json, so it's safe to skip checksum verification.
+    // Electron is served from `@electron/get`'s cache; offline the SHASUMS that
+    // revalidates a hit is unreachable, and the archive is pinned when staged.
     ...(process.env.ELECTRON_OFFLINE_BUILD ? { download: { unsafelyDisableChecksums: true } } : {}),
 
     // Override Vite Plugin's preferences, and with our preferences.
@@ -66,22 +65,17 @@ const config: ForgeConfig = {
   rebuildConfig: {},
   makers: [
     new MakerSquirrel({
-      name: metadata.squirrel.name,
-      title: metadata.squirrel.title,
-      description: metadata.summary,
+      name: packagingConfig.app.squirrel.name,
+      title: packagingConfig.app.squirrel.title,
+      description: packagingConfig.app.summary,
       authors: pkg.author?.name ?? "",
-      setupIcon: metadata.squirrel.setupIcon,
+      setupIcon: packagingConfig.app.squirrel.setupIcon,
     }),
     new MakerZIP({}, ["darwin"]),
-    new MakerFlatpak({
-      id: metadata.appId,
-      runtimeVersion: metadata.flatpak.runtimeVersion,
-      baseVersion: metadata.flatpak.baseVersion,
-      finishArgs: metadata.flatpak.finishArgs,
-    }),
+    new MakerFlatpak(),
     new MakerDeb(),
     new MakerRpm(),
-    new MakerAppImage({ icon: metadata.icons }),
+    new MakerAppImage(),
   ],
   plugins: [
     new AutoUnpackNativesPlugin({}),

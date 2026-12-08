@@ -12,10 +12,6 @@
     "start": "electron-forge start",
     "package": "electron-forge package",
     "make": "electron-forge make",
-    "make:srpm": "node tools/scripts/packaging/srpm.ts",
-    "make:rpm": "node tools/scripts/packaging/rpm.ts",
-    "make:deb-src": "node tools/scripts/packaging/deb-src.ts",
-    "make:deb": "node tools/scripts/packaging/deb.ts",
     "publish": "electron-forge publish",
     "lint": "pnpm lint:oxlint && pnpm lint:gui",
     "lint:oxlint": "oxlint",
@@ -32,7 +28,11 @@
     "check:plugins": "pnpm -r --if-present --filter \"./packages/plugin-*\" check",
     "test:native": "vitest run --config vitest.native.config.ts",
     "build:native-tests": "node tools/scripts/build-native-tests.ts",
-    "coverage:native": "node tools/scripts/coverage-native.ts"
+    "coverage:native": "node tools/scripts/coverage-native.ts",
+    "packaging": "node packaging/cli.ts",
+    "packaging:release": "node packaging/cli.ts release",
+    "packaging:source": "node packaging/cli.ts source",
+    "packaging:flathub": "node packaging/cli.ts flathub"
   },
   "keywords": [],
   "author": {

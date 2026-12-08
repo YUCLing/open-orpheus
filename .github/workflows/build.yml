@@ -98,7 +98,7 @@ jobs:
 
       - name: Validate metainfo
         if: runner.os == 'Linux'
-        run: appstreamcli validate tools/packaging/flatpak/metainfo.xml
+        run: appstreamcli validate packaging/templates/metainfo.xml
 
       - name: Restore built native modules
         id: modules
@@ -146,28 +146,28 @@ jobs:
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: flatpak-${{ inputs.runner }}
-          path: out/make/flatpak/**
+          path: out/make/flatpak/**/*.flatpak
           if-no-files-found: ignore
 
       - name: Upload deb
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: deb-${{ inputs.runner }}
-          path: out/make/deb/**
+          path: out/make/deb/**/*.deb
           if-no-files-found: ignore
 
       - name: Upload rpm
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rpm-${{ inputs.runner }}
-          path: out/make/rpm/**
+          path: out/make/rpm/**/*.rpm
           if-no-files-found: ignore
 
       - name: Upload AppImage
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AppImage-${{ inputs.runner }}
-          path: out/make/AppImage/**
+          path: out/make/AppImage/**/*.AppImage
           if-no-files-found: ignore
 
       - name: Upload squirrel

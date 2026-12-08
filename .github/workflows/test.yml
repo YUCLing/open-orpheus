@@ -22,7 +22,7 @@ jobs:
     name: Detect relevant changes
     uses: $/.github/workflows/changes.yml
 
-  # Linux only: the packaging snapshots embed POSIX path separators.
+  # Linux only: the packaging tests exercise GNU tar and POSIX paths.
   test-node:
     name: Vitest
     needs: changes
@@ -521,7 +521,7 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
 
       - name: Generate Flatpak builder manifest
-        run: node tools/scripts/build-flatpak-builder.ts
+        run: pnpm packaging flathub
 
       - name: Download the linter seccomp profile
         run: curl -fsSL "$LINTER_SECCOMP_URL" -o flatpak.seccomp.json

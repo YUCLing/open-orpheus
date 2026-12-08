@@ -83,6 +83,7 @@ jobs:
               - "modules/**/tsdown.config.ts"
               - "packages/**"
               - "tools/**"
+              - "packaging/**"
               - "patches/**"
             rust:
               - ".github/actions/toolchain/**"
@@ -131,6 +132,7 @@ jobs:
               - "modules/**"
               - "packages/**"
               - "tools/**"
+              - "packaging/**"
               - "patches/**"
               - "assets/**"
               - "LICENSE"
@@ -148,6 +150,7 @@ jobs:
               - "modules/**"
               - "packages/**"
               - "tools/**"
+              - "packaging/**"
               - "patches/**"
               - "assets/**"
               - "LICENSE"
@@ -165,6 +168,7 @@ jobs:
               - "Cargo.toml"
               - "Cargo.lock"
               - "tools/**"
+              - "packaging/**"
               - "packages/**"
             # The subset that warrants the real sandbox build: dependency-only
             # bumps still generate and lint the manifest, but skip the build.
@@ -174,4 +178,5 @@ jobs:
               - ".github/workflows/flathub.yml"
               - ".github/flatpak-lint-exceptions.json"
               - "tools/**"
+              - "packaging/**"
               - "packages/**"

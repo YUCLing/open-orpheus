@@ -51,7 +51,7 @@ export async function updateChangelogs(options: UpdateChangelogsOptions): Promis
   const bullets = extractBullets(description);
 
   // 1. metainfo.xml: insert a new <release> at the top of <releases>.
-  const metainfoPath = resolve(projectRoot, "tools/packaging/flatpak/metainfo.xml");
+  const metainfoPath = resolve(projectRoot, "packaging/templates/metainfo.xml");
   const metainfo = await readFile(metainfoPath, "utf-8");
   const releaseBlock = formatXmlFragment(
     [
@@ -64,12 +64,12 @@ export async function updateChangelogs(options: UpdateChangelogsOptions): Promis
   );
   const anchor = /( {2}<releases>\n)/;
   if (!anchor.test(metainfo)) {
-    throw new Error("Cannot find <releases> in tools/packaging/flatpak/metainfo.xml — aborting.");
+    throw new Error("Cannot find <releases> in packaging/templates/metainfo.xml — aborting.");
   }
   await writeFile(metainfoPath, metainfo.replace(anchor, `  <releases>\n${releaseBlock}\n`));
 
   // 2. debian/changelog: prepend an entry.
-  const debianPath = resolve(projectRoot, "tools/packaging/resources/debian/changelog");
+  const debianPath = resolve(projectRoot, "packaging/templates/changelogs/debian");
   const debian = await readFile(debianPath, "utf-8");
   const debianEntry = [
     `open-orpheus (${version}-1) unstable; urgency=medium`,
@@ -82,7 +82,7 @@ export async function updateChangelogs(options: UpdateChangelogsOptions): Promis
   await writeFile(debianPath, debianEntry + "\n" + debian);
 
   // 3. rpm.changelog: prepend %changelog entries.
-  const rpmPath = resolve(projectRoot, "tools/packaging/resources/rpm.changelog");
+  const rpmPath = resolve(projectRoot, "packaging/templates/changelogs/rpm");
   let rpmChangelog = "";
   try {
     rpmChangelog = await readFile(rpmPath, "utf-8");
