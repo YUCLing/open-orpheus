@@ -68,10 +68,8 @@ const hoisted = vi.hoisted(() => {
     shutdownFinalizers: [] as Array<{ name: string; run: () => void }>,
     drainWindowCallbacks: vi.fn(),
     placementPrepare: vi.fn((_windowId: string, _key: string, options: unknown) => options),
-    placementBind: vi.fn(),
     placementSave: vi.fn(),
     placementRelease: vi.fn(),
-    placementFlush: vi.fn(() => Promise.resolve()),
     appOnCalls,
     appOn: vi.fn((event: string, handler: unknown) => {
       appOnCalls.push([event, handler]);
@@ -98,10 +96,8 @@ vi.mock("../../src/main/window/placement", () => ({
   getWindowPlacement: () => ({
     kind: "disabled",
     prepare: hoisted.placementPrepare,
-    bind: hoisted.placementBind,
     save: hoisted.placementSave,
     release: hoisted.placementRelease,
-    flush: hoisted.placementFlush,
   }),
 }));
 
@@ -424,7 +420,7 @@ describe("window ownership", () => {
     }
   });
 
-  it("prepares, binds and records placement for opted-in windows", () => {
+  it("prepares and records placement for opted-in windows", () => {
     hoisted.placementPrepare.mockImplementation((_windowId, _key, options) => ({
       ...(options as Record<string, unknown>),
       x: 10,
@@ -443,8 +439,6 @@ describe("window ownership", () => {
       width: 300,
       height: 200,
     });
-    expect(hoisted.placementBind).toHaveBeenCalledWith(managed.id, "test", wnd);
-
     wnd.emit("resize");
     expect(hoisted.placementSave).toHaveBeenCalledWith("test", wnd);
 

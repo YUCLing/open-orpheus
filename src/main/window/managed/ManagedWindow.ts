@@ -335,7 +335,6 @@ export abstract class ManagedWindow<
       throw error;
     }
     this.window = wnd as TWindow;
-    if (placement && this._sessionKey) placement.bind(this.id, this._sessionKey, wnd);
     this.applyTitle();
     LOGGER.debug({ windowId: this.id }, "Managed window created");
     return wnd;

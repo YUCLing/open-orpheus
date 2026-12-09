@@ -1,8 +1,6 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { USERDATA } from "@shared/userdata";
 
 import type { Display, Rectangle } from "electron";
 
@@ -10,34 +8,34 @@ interface FakeDisplay extends Display {
   workArea: Rectangle;
 }
 
-const hoisted = vi.hoisted(() => ({
-  dir: "",
-  wayland: false,
-  x11: true,
-  displays: [] as FakeDisplay[],
-  primaryId: 1,
-  configureSession: vi.fn(() => true),
-  sessionName: vi.fn(() => true),
-  capability: vi.fn((): { supported: boolean; reason?: string } => ({ supported: true })),
-  shutdownTasks: [] as unknown[],
-  writeGate: null as { promise: Promise<void>; release: () => void } | null,
-}));
-
-vi.mock("node:fs/promises", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("node:fs/promises")>();
+const hoisted = vi.hoisted(() => {
+  const values = new Map<string, unknown>();
+  const state: {
+    writeGate: { promise: Promise<void>; release: () => void } | null;
+  } = { writeGate: null };
   return {
-    ...actual,
-    async writeFile(...args: Parameters<typeof actual.writeFile>) {
-      const target = args[0];
-      if (hoisted.writeGate && typeof target === "string" && target.endsWith(".tmp")) {
-        await hoisted.writeGate.promise;
-      }
-      return actual.writeFile(...args);
+    values,
+    state,
+    wayland: false,
+    x11: true,
+    displays: [] as FakeDisplay[],
+    primaryId: 1,
+    configureSession: vi.fn(() => true),
+    sessionName: vi.fn(() => true),
+    capability: vi.fn((): { supported: boolean; reason?: string } => ({ supported: true })),
+    shutdownTasks: [] as unknown[],
+    kv: {
+      get: vi.fn(async (key: string) => values.get(key)),
+      set: vi.fn(async (key: string, value: unknown) => {
+        if (state.writeGate) await state.writeGate.promise;
+        values.set(key, value);
+        return true;
+      }),
     },
   };
 });
 
-vi.mock("../../src/main/folders", () => ({ data: hoisted.dir }));
+vi.mock("../../src/main/userdata", () => ({ kv: hoisted.kv }));
 
 vi.mock("../../src/main/util/platform", () => ({
   isWayland: () => hoisted.wayland,
@@ -107,30 +105,36 @@ function fakeWindow(bounds: Rectangle) {
   } as unknown as import("electron").BrowserWindow;
 }
 
+function storedPlacements() {
+  return hoisted.values.get(USERDATA.kWindowPlacements) as
+    | Record<string, { displayId: string; dx: number; dy: number }>
+    | undefined;
+}
+
 let placement: typeof import("../../src/main/window/placement");
-const placementPath = () => join(hoisted.dir, "window-placement.json");
 
 beforeAll(async () => {
-  hoisted.dir = await mkdtemp(join(tmpdir(), "open-orpheus-placement-"));
   placement = await import("../../src/main/window/placement");
 });
 
 afterEach(() => {
   // A failed assertion must not leave the mocked write gate unresolved for the
   // next test's flush.
-  hoisted.writeGate?.release();
-  hoisted.writeGate = null;
+  hoisted.state.writeGate?.release();
+  hoisted.state.writeGate = null;
 });
 
-afterAll(async () => {
+afterAll(() => {
   placement?.__testing.reset();
-  await rm(hoisted.dir, { recursive: true, force: true });
 });
 
 beforeEach(async () => {
-  hoisted.writeGate = null;
+  hoisted.state.writeGate = null;
   await placement.flushWindowPlacement();
   placement.__testing.reset();
+  hoisted.values.clear();
+  hoisted.kv.get.mockClear();
+  hoisted.kv.set.mockClear();
   hoisted.wayland = false;
   hoisted.x11 = true;
   hoisted.primaryId = 1;
@@ -146,20 +150,17 @@ beforeEach(async () => {
   hoisted.capability.mockReturnValue({ supported: true });
   hoisted.shutdownTasks.length = 0;
   delete process.env.OPEN_ORPHEUS_IGNORE_SINGLE_INSTANCE;
-  await rm(placementPath(), { force: true });
 });
 
 describe("placement geometry", () => {
   it("restores a saved display-relative position", () => {
     const bounds = placement.resolvePlacement(
       {
-        schema: 1,
         displayId: "2",
         dx: 100,
         dy: 50,
         width: 800,
         height: 600,
-        updatedAt: 1,
       },
       hoisted.displays,
       hoisted.displays[0]
@@ -171,13 +172,11 @@ describe("placement geometry", () => {
   it("falls back to the primary display when the saved display is gone", () => {
     const bounds = placement.resolvePlacement(
       {
-        schema: 1,
         displayId: "removed",
         dx: 200,
         dy: 100,
         width: 640,
         height: 480,
-        updatedAt: 1,
       },
       hoisted.displays,
       hoisted.displays[0]
@@ -202,13 +201,11 @@ describe("placement geometry", () => {
     expect(
       placement.resolvePlacement(
         {
-          schema: 1,
           displayId: "1",
           dx: 0,
           dy: 0,
           width: 100,
           height: 100,
-          updatedAt: 0,
         },
         [],
         undefined
@@ -219,26 +216,19 @@ describe("placement geometry", () => {
 
 describe("local placement", () => {
   it("loads, restores, records and persists normal bounds", async () => {
-    const original = {
-      schema: 1,
-      sessionId: "session-1",
-      windows: {
-        main: {
-          schema: 1,
-          displayId: "2",
-          dx: 100,
-          dy: 50,
-          width: 800,
-          height: 600,
-          updatedAt: 1,
-        },
+    hoisted.values.set(USERDATA.kWindowPlacements, {
+      main: {
+        displayId: "2",
+        dx: 100,
+        dy: 50,
+        width: 800,
+        height: 600,
       },
-    };
-    await writeFile(placementPath(), JSON.stringify(original), "utf8");
+    });
 
     await placement.initializeWindowPlacement();
     expect(placement.getWindowPlacement().kind).toBe("local-bounds");
-    expect(hoisted.configureSession).toHaveBeenCalledWith("session-1", "Launch");
+    expect(hoisted.configureSession).not.toHaveBeenCalled();
 
     expect(placement.getWindowPlacement().prepare("window-1", "main", {})).toMatchObject({
       x: 2020,
@@ -252,21 +242,8 @@ describe("local placement", () => {
       .save("main", fakeWindow({ x: 2000, y: 60, width: 900, height: 700 }));
     await placement.flushWindowPlacement();
 
-    const saved = JSON.parse(await readFile(placementPath(), "utf8")) as {
-      sessionId: string;
-      windows: Record<string, { displayId: string; dx: number; dy: number }>;
-    };
-    expect(saved.sessionId).toBe("session-1");
-    expect(saved.windows.main).toMatchObject({ displayId: "2", dx: 80, dy: 60 });
-  });
-
-  it("creates and persists a session id for a fresh document", async () => {
-    await placement.initializeWindowPlacement();
-    const saved = JSON.parse(await readFile(placementPath(), "utf8")) as {
-      sessionId: string;
-    };
-    expect(saved.sessionId.length).toBeGreaterThan(0);
-    expect(hoisted.configureSession).toHaveBeenCalledWith(saved.sessionId, "Launch");
+    expect(storedPlacements()?.main).toMatchObject({ displayId: "2", dx: 80, dy: 60 });
+    expect(hoisted.values.has(USERDATA.kWindowPlacementSessionId)).toBe(false);
   });
 
   it("waits for an in-flight write before a concurrent flush resolves", async () => {
@@ -276,7 +253,7 @@ describe("local placement", () => {
       .save("main", fakeWindow({ x: 1, y: 2, width: 300, height: 200 }));
 
     const gate = deferred();
-    hoisted.writeGate = gate;
+    hoisted.state.writeGate = gate;
     const first = placement.flushWindowPlacement();
     const second = placement.flushWindowPlacement();
     let secondResolved = false;
@@ -288,27 +265,19 @@ describe("local placement", () => {
     expect(secondResolved).toBe(false);
 
     gate.release();
-    hoisted.writeGate = null;
+    hoisted.state.writeGate = null;
     await Promise.all([first, second]);
     expect(secondResolved).toBe(true);
 
-    const saved = JSON.parse(await readFile(placementPath(), "utf8")) as {
-      windows: Record<string, unknown>;
-    };
-    expect(saved.windows.main).toBeDefined();
+    expect(storedPlacements()?.main).toBeDefined();
   });
 
-  it("ignores a corrupt document and keeps running", async () => {
-    await writeFile(placementPath(), "{not json", "utf8");
+  it("ignores corrupt placements and keeps running", async () => {
+    hoisted.values.set(USERDATA.kWindowPlacements, "{not json");
 
     await expect(placement.initializeWindowPlacement()).resolves.toBeUndefined();
     expect(placement.getWindowPlacement().kind).toBe("local-bounds");
-    const saved = JSON.parse(await readFile(placementPath(), "utf8")) as {
-      sessionId: string;
-      windows: Record<string, unknown>;
-    };
-    expect(saved.sessionId.length).toBeGreaterThan(0);
-    expect(saved.windows).toEqual({});
+    expect(placement.__testing.placements).toEqual({});
   });
 });
 
@@ -331,12 +300,18 @@ describe("single-instance guard", () => {
 });
 
 describe("Wayland placement", () => {
-  it("registers names and leaves bounds to the compositor", async () => {
+  beforeEach(() => {
     hoisted.wayland = true;
     hoisted.x11 = false;
+  });
+
+  it("configures the persisted session id and registers names", async () => {
+    hoisted.values.set(USERDATA.kWindowPlacementSessionId, "session-1");
 
     await placement.initializeWindowPlacement();
     expect(placement.getWindowPlacement().kind).toBe("wayland-session");
+    expect(hoisted.configureSession).toHaveBeenCalledWith("session-1", "Launch");
+
     expect(placement.getWindowPlacement().prepare("window-1", "main", { width: 10 })).toEqual({
       width: 10,
     });
@@ -347,9 +322,15 @@ describe("Wayland placement", () => {
     expect(hoisted.sessionName).toHaveBeenCalledWith("window-1", "main");
   });
 
+  it("creates and persists a session id for a fresh session", async () => {
+    await placement.initializeWindowPlacement();
+    const sessionId = hoisted.values.get(USERDATA.kWindowPlacementSessionId);
+    expect(typeof sessionId).toBe("string");
+    expect((sessionId as string).length).toBeGreaterThan(0);
+    expect(hoisted.configureSession).toHaveBeenCalledWith(sessionId, "Launch");
+  });
+
   it("does not record bounds on Wayland", async () => {
-    hoisted.wayland = true;
-    hoisted.x11 = false;
     await placement.initializeWindowPlacement();
 
     placement
@@ -357,10 +338,7 @@ describe("Wayland placement", () => {
       .save("main", fakeWindow({ x: 10, y: 20, width: 30, height: 40 }));
     await placement.flushWindowPlacement();
 
-    const saved = JSON.parse(await readFile(placementPath(), "utf8")) as {
-      windows: Record<string, unknown>;
-    };
-    expect(saved.windows).toEqual({});
+    expect(hoisted.values.has(USERDATA.kWindowPlacements)).toBe(false);
   });
 
   it("treats an unknown display server as Wayland when the environment says so", async () => {

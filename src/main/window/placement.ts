@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { readFile, rename, writeFile } from "node:fs/promises";
-import { join } from "node:path";
 
 import { screen } from "electron";
 import type { BrowserWindow, BrowserWindowConstructorOptions, Display, Rectangle } from "electron";
 
-import { data as dataDir } from "../folders";
+import { USERDATA } from "@shared/userdata";
+import type { WindowPlacementRecord, WindowPlacements } from "@shared/userdata";
+
+import { kv } from "../userdata";
 import { registerShutdownTask } from "../lifecycle";
 import { getDisplayUniqueId } from "../util/display";
-import { isFileNotFound } from "../util/fs";
 import { isWayland, isX11 } from "../util/platform";
 import {
   configureWindowSession,
@@ -22,7 +22,7 @@ import {
  * On Wayland the compositor owns the state: the native proxy associates named
  * toplevels with an `xdg-session-management` session, and this module only
  * supplies the stable session id and window names. Everywhere else the app
- * stores normal bounds in one small JSON file and applies them before each
+ * stores normal bounds in the userdata store and applies them before each
  * window is constructed.
  *
  * Placement assumes only one process is running. The application's
@@ -30,12 +30,9 @@ import {
  * bypasses it, placement is disabled entirely.
  */
 
-const DOCUMENT_SCHEMA = 1;
 const SAVE_DEBOUNCE_MS = 300;
 const MIN_VISIBLE_PX = 64;
 const MAX_SESSION_ID_BYTES = 1024;
-
-const placementPath = join(dataDir, "window-placement.json");
 
 export type PlacementKind = "wayland-session" | "local-bounds" | "disabled";
 
@@ -47,30 +44,10 @@ export interface WindowPlacementBackend {
     key: string,
     options: BrowserWindowConstructorOptions
   ): BrowserWindowConstructorOptions;
-  /** Called once the window is bound. */
-  bind(windowId: string, key: string, window: BrowserWindow): void;
   /** Record the window's current normal bounds. */
   save(key: string, window: BrowserWindow): void;
   /** The wrapper will not use this window id again. */
   release(windowId: string, key: string): void;
-  flush(): Promise<void>;
-}
-
-interface PlacementRecord {
-  schema: 1;
-  displayId: string;
-  /** Window origin relative to the display's work area origin. */
-  dx: number;
-  dy: number;
-  width: number;
-  height: number;
-  updatedAt: number;
-}
-
-interface PlacementDocument {
-  schema: 1;
-  sessionId: string;
-  windows: Record<string, PlacementRecord>;
 }
 
 // #region Pure geometry
@@ -85,7 +62,7 @@ function clamp(value: number, min: number, max: number): number {
  * preserved as far as the work area allows.
  */
 export function fitBoundsToDisplay(
-  record: Pick<PlacementRecord, "dx" | "dy" | "width" | "height">,
+  record: Pick<WindowPlacementRecord, "dx" | "dy" | "width" | "height">,
   display: Display
 ): Rectangle {
   const work = display.workArea;
@@ -112,7 +89,7 @@ export function fitBoundsToDisplay(
  * display at all the caller keeps its own defaults.
  */
 export function resolvePlacement(
-  record: PlacementRecord,
+  record: WindowPlacementRecord,
   displays: readonly Display[],
   primary: Display | undefined
 ): Rectangle | null {
@@ -125,11 +102,7 @@ export function resolvePlacement(
 }
 
 // #endregion
-// #region JSON document
-
-function emptyDocument(): PlacementDocument {
-  return { schema: DOCUMENT_SCHEMA, sessionId: "", windows: {} };
-}
+// #region Persisted state
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -144,71 +117,74 @@ function validSessionId(value: unknown): value is string {
   );
 }
 
-function readPlacementRecord(value: unknown): PlacementRecord | null {
+function readPlacementRecord(value: unknown): WindowPlacementRecord | null {
   if (!isRecord(value)) return null;
-  const { displayId, dx, dy, width, height, updatedAt } = value;
+  const { displayId, dx, dy, width, height } = value;
   if (typeof displayId !== "string" || displayId.length === 0) return null;
   if (![dx, dy, width, height].every((n) => typeof n === "number" && Number.isFinite(n))) {
     return null;
   }
   if ((width as number) <= 0 || (height as number) <= 0) return null;
   return {
-    schema: DOCUMENT_SCHEMA,
     displayId,
     dx: dx as number,
     dy: dy as number,
     width: width as number,
     height: height as number,
-    updatedAt: typeof updatedAt === "number" && Number.isFinite(updatedAt) ? updatedAt : 0,
   };
 }
 
-function readDocument(value: unknown): PlacementDocument | null {
-  if (!isRecord(value) || value.schema !== DOCUMENT_SCHEMA) return null;
-  const windows: Record<string, PlacementRecord> = {};
-  if (isRecord(value.windows)) {
-    for (const [key, entry] of Object.entries(value.windows)) {
-      const record = readPlacementRecord(entry);
-      if (record) windows[key] = record;
-    }
+function readPlacements(value: unknown): WindowPlacements {
+  const placements: WindowPlacements = {};
+  if (!isRecord(value)) return placements;
+  for (const [key, entry] of Object.entries(value)) {
+    const record = readPlacementRecord(entry);
+    if (record) placements[key] = record;
   }
-  return {
-    schema: DOCUMENT_SCHEMA,
-    sessionId: validSessionId(value.sessionId) ? value.sessionId : "",
-    windows,
-  };
+  return placements;
 }
 
-async function loadDocument(): Promise<PlacementDocument> {
+async function loadPlacements(): Promise<void> {
   try {
-    const parsed: unknown = JSON.parse(await readFile(placementPath, "utf8"));
-    const document = readDocument(parsed);
-    if (document) return document;
-    LOGGER.warn({ path: placementPath }, "Ignoring an unsupported window placement document");
+    placements = readPlacements(await kv.get(USERDATA.kWindowPlacements));
   } catch (error) {
-    if (!isFileNotFound(error)) {
-      LOGGER.warn({ path: placementPath, err: error }, "Failed to read window placement");
-    }
+    LOGGER.warn(
+      { key: USERDATA.kWindowPlacements, err: error },
+      "Failed to read window placements"
+    );
   }
-  return emptyDocument();
 }
 
-let document: PlacementDocument = emptyDocument();
-let pending: PlacementDocument | null = null;
-let writer: Promise<void> = Promise.resolve();
-let flushChain: Promise<void> = Promise.resolve();
+async function loadSessionId(): Promise<string> {
+  try {
+    const stored = await kv.get(USERDATA.kWindowPlacementSessionId);
+    if (validSessionId(stored)) return stored;
+  } catch (error) {
+    LOGGER.warn(
+      { key: USERDATA.kWindowPlacementSessionId, err: error },
+      "Failed to read the window session id"
+    );
+  }
+
+  const sessionId = randomUUID();
+  try {
+    await kv.set(USERDATA.kWindowPlacementSessionId, sessionId);
+  } catch (error) {
+    LOGGER.warn(
+      { key: USERDATA.kWindowPlacementSessionId, err: error },
+      "Failed to save the window session id"
+    );
+  }
+  return sessionId;
+}
+
+let placements: WindowPlacements = {};
+let pendingPlacements: WindowPlacements | null = null;
+let writeChain: Promise<void> = Promise.resolve();
 let saveTimer: NodeJS.Timeout | null = null;
 
-function cloneDocument(): PlacementDocument {
-  return {
-    schema: DOCUMENT_SCHEMA,
-    sessionId: document.sessionId,
-    windows: { ...document.windows },
-  };
-}
-
 function schedulePersist(): void {
-  pending = cloneDocument();
+  pendingPlacements = { ...placements };
   if (saveTimer) return;
   saveTimer = setTimeout(() => {
     saveTimer = null;
@@ -217,41 +193,29 @@ function schedulePersist(): void {
   saveTimer.unref?.();
 }
 
-async function writeDocument(next: PlacementDocument): Promise<void> {
-  const temporary = `${placementPath}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(next, null, 2)}\n`, "utf8");
-  await rename(temporary, placementPath);
-}
-
-async function writePending(): Promise<void> {
-  await writer;
-  while (pending) {
-    const next = pending;
-    pending = null;
-    writer = writeDocument(next).catch((error) => {
-      LOGGER.warn({ path: placementPath, err: error }, "Failed to save window placement");
-    });
-    await writer;
-  }
-}
-
 /**
- * Write every snapshot queued so far, then resolve.
+ * Write the latest placement snapshot, then resolve.
  *
- * Calls are queued behind one another. A caller that arrives while a write is
- * in flight therefore waits for that write and any snapshots it produces,
- * instead of observing an empty `pending` and resolving before the save lands.
- * A failed write is logged and dropped: window placement must never keep the
- * app from working.
+ * Writes are chained so a flush that arrives while another write is in flight
+ * waits for it, and for any snapshot that landed meanwhile. A failed write is
+ * logged and dropped: window placement must never keep the app from working.
  */
 export function flushWindowPlacement(): Promise<void> {
   if (saveTimer) {
     clearTimeout(saveTimer);
     saveTimer = null;
   }
-  const run = flushChain.then(writePending);
-  flushChain = run.catch(() => {});
-  return run;
+  const next = pendingPlacements;
+  pendingPlacements = null;
+  if (next !== null) {
+    writeChain = writeChain
+      .then(() => kv.set(USERDATA.kWindowPlacements, next))
+      .then(() => {})
+      .catch((error) => {
+        LOGGER.warn({ err: error }, "Failed to save window placements");
+      });
+  }
+  return writeChain;
 }
 
 // #endregion
@@ -269,10 +233,8 @@ class DisabledPlacement implements WindowPlacementBackend {
     return options;
   }
 
-  bind(): void {}
   save(): void {}
   release(): void {}
-  async flush(): Promise<void> {}
 }
 
 class WaylandPlacement implements WindowPlacementBackend {
@@ -291,8 +253,6 @@ class WaylandPlacement implements WindowPlacementBackend {
     return options;
   }
 
-  bind(): void {}
-
   save(): void {}
 
   release(): void {
@@ -301,8 +261,6 @@ class WaylandPlacement implements WindowPlacementBackend {
     // window's registration. The name is dropped by `forgetWindowState` when
     // the wrapper is discarded for good.
   }
-
-  async flush(): Promise<void> {}
 }
 
 class LocalPlacement implements WindowPlacementBackend {
@@ -313,7 +271,7 @@ class LocalPlacement implements WindowPlacementBackend {
     key: string,
     options: BrowserWindowConstructorOptions
   ): BrowserWindowConstructorOptions {
-    const record = document.windows[key];
+    const record = placements[key];
     if (!record) return options;
     try {
       const displays = screen.getAllDisplays();
@@ -326,22 +284,18 @@ class LocalPlacement implements WindowPlacementBackend {
     }
   }
 
-  bind(): void {}
-
   save(key: string, window: BrowserWindow): void {
     if (window.isDestroyed()) return;
     try {
       const bounds = window.getNormalBounds();
       if (bounds.width <= 0 || bounds.height <= 0) return;
       const display = screen.getDisplayMatching(bounds);
-      document.windows[key] = {
-        schema: DOCUMENT_SCHEMA,
+      placements[key] = {
         displayId: getDisplayUniqueId(display),
         dx: bounds.x - display.workArea.x,
         dy: bounds.y - display.workArea.y,
         width: bounds.width,
         height: bounds.height,
-        updatedAt: Date.now(),
       };
       schedulePersist();
     } catch (error) {
@@ -351,10 +305,6 @@ class LocalPlacement implements WindowPlacementBackend {
 
   release(): void {
     void flushWindowPlacement();
-  }
-
-  flush(): Promise<void> {
-    return flushWindowPlacement();
   }
 }
 
@@ -378,13 +328,9 @@ export function getWindowPlacement(): WindowPlacementBackend {
   return backend;
 }
 
-export function isWindowPlacementReady(): boolean {
-  return initialized && backend.kind !== "disabled";
-}
-
 /**
- * Load the saved document and pick the backend. Must run after `app.ready` and
- * before the first opted-in window is constructed.
+ * Load the saved placement state and pick the backend. Must run after
+ * `app.ready` and before the first opted-in window is constructed.
  */
 export async function initializeWindowPlacement(): Promise<void> {
   if (initialized) return;
@@ -396,20 +342,19 @@ export async function initializeWindowPlacement(): Promise<void> {
     return;
   }
 
-  document = await loadDocument();
-  if (!document.sessionId) {
-    document.sessionId = randomUUID();
-  }
-  pending = cloneDocument();
-  await flushWindowPlacement();
-
-  // The native side creates the compositor session lazily, on the first named
-  // toplevel, so the id only has to be in place before a window exists.
-  if (!configureWindowSession(document.sessionId, "Launch")) {
-    LOGGER.debug("Window session management is unavailable; placement stays local");
-  }
-
   backend = selectBackend();
+
+  if (backend.kind === "wayland-session") {
+    const sessionId = await loadSessionId();
+
+    // The native side creates the compositor session lazily, on the first named
+    // toplevel, so the id only has to be in place before a window exists.
+    if (!configureWindowSession(sessionId, "Launch")) {
+      LOGGER.debug("Window session management is unavailable; placement stays local");
+    }
+  } else {
+    await loadPlacements();
+  }
 
   registerShutdownTask({
     name: "window-placement",
@@ -436,17 +381,15 @@ export async function initializeWindowPlacement(): Promise<void> {
 export const __testing = {
   fitBoundsToDisplay,
   resolvePlacement,
-  get document() {
-    return document;
-  },
-  get backend() {
-    return backend;
+  get placements() {
+    return placements;
   },
   reset(): void {
     initialized = false;
     backend = disabledPlacement;
-    document = emptyDocument();
-    pending = null;
+    placements = {};
+    pendingPlacements = null;
+    writeChain = Promise.resolve();
     if (saveTimer) {
       clearTimeout(saveTimer);
       saveTimer = null;

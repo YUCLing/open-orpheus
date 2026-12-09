@@ -7,7 +7,7 @@ import { getBridge } from "./bridge";
 const api = getBridge<UserdataContract>("userdata");
 
 export async function get<K extends keyof Userdata & string>(key: K): Promise<Userdata[K]> {
-  return await api.get(key);
+  return (await api.get(key)) as Userdata[K];
 }
 
 export async function set<K extends keyof Userdata & string>(
