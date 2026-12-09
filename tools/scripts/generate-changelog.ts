@@ -1,8 +1,8 @@
 // Generates the release changelog via DeepSeek and updates all three package
 // changelog formats from one response:
-//   - tools/packaging/flatpak/metainfo.xml        (AppStream <release>)
-//   - tools/packaging/resources/debian/changelog  (Debian changelog entry)
-//   - tools/packaging/resources/rpm.changelog     (rpm %changelog entries)
+//   - packaging/templates/metainfo.xml        (AppStream <release>)
+//   - packaging/templates/changelogs/debian  (Debian changelog entry)
+//   - packaging/templates/changelogs/rpm     (rpm %changelog entries)
 //
 // Usage:
 //   DEEPSEEK_API_KEY=... node tools/scripts/generate-changelog.ts \

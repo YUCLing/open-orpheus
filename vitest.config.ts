@@ -13,9 +13,11 @@ export default defineConfig({
     // Keep unit tests from importing the real Electron package, which may
     // download a binary as a module side effect.
     setupFiles: ["__test__/helpers/setup.ts", "__test__/helpers/electron.ts"],
-    exclude: [...configDefaults.exclude, "modules/*", "__test__/e2e/*"],
+    // `out/` holds builds and kept packaging workdirs, which contain a full copy
+    // of this repo: without it the same spec file runs once per kept workdir.
+    exclude: [...configDefaults.exclude, "modules/*", "__test__/e2e/*", "out/**"],
     coverage: {
-      include: ["src/**/*.ts", "tools/packaging/**/*.ts"],
+      include: ["src/**/*.ts", "packaging/**/*.ts"],
       exclude: [
         "src/{preload,worklets}/**/*.ts",
         // Type-only declarations
@@ -23,7 +25,7 @@ export default defineConfig({
         // Generated plugin artifacts
         "packages/plugin-api/dist/**",
         // Constants
-        "tools/config/packaging.ts",
+        "packaging/config.ts",
         "tools/config/toolchain.ts",
         "src/constants.ts",
       ],

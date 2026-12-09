@@ -6,7 +6,7 @@ on:
       - main
     paths:
       - package.json
-      - tools/packaging/resources/icu-filters.json
+      - packaging/templates/icu-filters.json
   workflow_dispatch:
 
 permissions:
@@ -29,8 +29,8 @@ jobs:
       contents: read
 
     env:
-      OUTPUT_DAT: tools/packaging/resources/icudtl.dat
-      FILTER_FILE: tools/packaging/resources/icu-filters.json
+      OUTPUT_DAT: packaging/templates/icudtl.dat
+      FILTER_FILE: packaging/templates/icu-filters.json
 
     steps:
       # Bootstrap checkout: the steps below run against this working tree.

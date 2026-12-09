@@ -341,8 +341,8 @@ CI 使用 `cargo llvm-cov nextest --workspace --locked --profile ci`，同时产
 ## 本地打包
 
 - `pnpm package`：只打包应用目录；`pnpm make`：通过 Forge maker 生成各平台产物。
-- Linux 还可以直接产出安装包：`pnpm make:deb`、`pnpm make:rpm`、`pnpm make:deb-src`、`pnpm make:srpm`。
-- Flatpak 清单由 `node tools/scripts/build-flatpak-builder.ts` 生成，生成后 CI 会实际构建并 lint。除了 `flatpak` 与 `flatpak-builder`，脚本还会通过 `execFile` 调用 [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools) 提供的两个生成器，缺任何一个都会在生成阶段失败：
+- Linux 还可以产出源码包：`pnpm packaging source --intent deb-src|srpm --toolchain vendor`。
+- Flatpak 清单由 `pnpm packaging flathub` 生成，生成后 CI 会实际构建并 lint。除了 `flatpak` 与 `flatpak-builder`，脚本还会通过 `execFile` 调用 [flatpak-builder-tools](https://github.com/flatpak/flatpak-builder-tools) 提供的两个生成器，缺任何一个都会在生成阶段失败：
   - `flatpak-node-generator`：`pip3 install --user <flatpak-builder-tools>/node`；
   - `flatpak-cargo-generator`：用 poetry 运行该仓库的 `cargo/flatpak-cargo-generator.py`，并把入口放进 `PATH`（CI 的包装脚本见 `.github/workflows/test.yml` 的 Flatpak job）。
 - 版本号由维护者通过 Release workflow 统一提升，PR 里请不要改 `package.json` 的版本（`packages/plugin-api` 的版本必须与根项目一致）。

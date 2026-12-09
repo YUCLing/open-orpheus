@@ -162,7 +162,7 @@ jobs:
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          git add package.json packages/plugin-api/package.json tools/packaging/flatpak/metainfo.xml tools/packaging/resources/debian/changelog tools/packaging/resources/rpm.changelog
+          git add package.json packages/plugin-api/package.json packaging/templates/metainfo.xml packaging/templates/changelogs/debian packaging/templates/changelogs/rpm
           git commit -m "chore: bump version to ${VERSION}" -m "[skip ci]"
           git push origin main
 
@@ -225,7 +225,7 @@ jobs:
           mkdir -p release-files
           node --input-type=module <<'JS'
           import { resolve } from "node:path";
-          import { createProjectTarball } from "./tools/packaging/common/archive.ts";
+          import { createProjectTarball } from "./packaging/sources/project.ts";
 
           const version = process.env.VERSION;
           const dest = resolve("release-files", `open-orpheus-${version}-source.tar.gz`);
