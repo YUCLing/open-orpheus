@@ -102,10 +102,19 @@ export async function createSourceArchive(
 ): Promise<void> {
   const parent = resolve(sourceDir, "..");
   const top = basename(sourceDir);
+  // Reproducible bytes matter: the same upstream tarball is uploaded once per
+  // Ubuntu series, and Launchpad rejects a second copy whose checksum differs.
   await run(
     "tar",
     [
-      "czf",
+      "--sort=name",
+      `--mtime=@${process.env.SOURCE_DATE_EPOCH ?? "0"}`,
+      "--owner=0",
+      "--group=0",
+      "--numeric-owner",
+      // Without `-n`, gzip stamps the header with the current time.
+      "--use-compress-program=gzip -9n",
+      "-cf",
       dest,
       ...(exclude === undefined ? [] : [`--exclude=${top}/${exclude}`]),
       "-C",

@@ -77,6 +77,8 @@ function usage(): never {
                     [--prebuilt <dir>] [--out <dir>] [--keep] [--clean|--no-clean]
   packaging source --intent deb-src|srpm [--toolchain vendor|network|system]
                    [--node|--rust|--wasm|--pnpm vendor|network|system|none]
+                   [--series <ubuntu-series>] [--revision <debian-revision>]
+                   [--sign <gpg-key-id>]
                    [--out <dir>] [--keep] [--clean|--no-clean]
   packaging flathub [--out <dir>] [--node|--rust|--wasm|--pnpm <source>] [--clean|--no-clean]
 
@@ -150,6 +152,9 @@ async function main(): Promise<void> {
       mode: "source",
       toolchain,
       tools: tools(args),
+      series: value(args, "--series"),
+      revision: value(args, "--revision"),
+      sign: value(args, "--sign"),
       outDir: value(args, "--out"),
     });
     if (shouldCleanOutDir(args, job.outDir, PROJECT_ROOT)) await cleanOutDir(job.outDir);

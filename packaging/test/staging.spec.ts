@@ -1,5 +1,6 @@
+import { createHash } from "node:crypto";
 import { execFile as execFileCb } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -14,6 +15,7 @@ import { renderRpmSpec } from "../render/rpm.ts";
 import { FLATPAK_BRANCH, writeFlathubManifest } from "../render/flatpak.ts";
 import { bundleManifest, flatpakBundleName } from "../formats/flatpak.ts";
 import { dpkgBuildArgs } from "../formats/deb.ts";
+import { createSourceArchive } from "../staging.ts";
 
 const execFile = promisify(execFileCb);
 
@@ -472,5 +474,28 @@ describe.runIf(process.platform === "linux")("execution", () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+
+  it("builds the same upstream tarball every time", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oo-source-"));
+    const source = join(root, "open-orpheus-0.22.1");
+    await mkdir(join(source, "debian"), { recursive: true });
+    await writeFile(join(source, "debian/changelog"), "open-orpheus (0.22.1-1) noble;\n");
+    await writeFile(join(source, "README"), "hello\n");
+
+    const first = join(root, "first.tar.gz");
+    const second = join(root, "second.tar.gz");
+    await createSourceArchive(source, first);
+    // A different mtime must not change the bytes: the same tarball is uploaded
+    // once per Ubuntu series, and the archive compares checksums.
+    await utimes(join(source, "README"), new Date(0), new Date(1_000_000));
+    await createSourceArchive(source, second);
+
+    const digest = async (path: string) =>
+      createHash("sha256")
+        .update(await readFile(path))
+        .digest("hex");
+    expect(await digest(first)).toBe(await digest(second));
+    await rm(root, { recursive: true, force: true });
   });
 });

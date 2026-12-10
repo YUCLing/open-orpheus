@@ -83,6 +83,17 @@ dnf copr enable luorain/open-orpheus # 启用 Copr 仓库
 dnf install open-orpheus # 安装
 ```
 
+### Ubuntu
+
+_自动维护_
+
+可通过 PPA 仓库进行安装
+
+```sh
+add-apt-repository ppa:luorain/open-orpheus
+apt install open-orpheus
+```
+
 ### Gentoo
 
 _维护者：@Puqns67_

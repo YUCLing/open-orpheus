@@ -15,6 +15,34 @@ function description(job: Job): string {
   return (job.meta.description ?? packagingConfig.app.description).replace(/\n/g, "\n ");
 }
 
+/**
+ * Point a Debian changelog's distribution at an Ubuntu series.
+ *
+ * The template targets Debian (`unstable`), while a PPA only accepts the series
+ * it publishes for.
+ */
+export function retargetChangelog(changelog: string, series: string): string {
+  const [first = "", ...rest] = changelog.split("\n");
+  const retargeted = first.replace(/^(.*\)) [^;]+;/, `$1 ${series};`);
+  return [retargeted, ...rest].join("\n");
+}
+
+/**
+ * Set the Debian revision of a changelog's top entry.
+ *
+ * Each Ubuntu series needs its own revision, because the `.debian.tar.*` file
+ * name carries it: two series sharing a revision would upload the same file
+ * name with different contents, which the archive refuses.
+ */
+export function retagRevision(changelog: string, revision: string): string {
+  const [first = "", ...rest] = changelog.split("\n");
+  const retagged = first.replace(/^(\S+ \()([^)]*)\)/, (_, head: string, version: string) => {
+    const upstream = version.replace(/-[^-]*$/, "");
+    return `${head}${upstream}-${revision})`;
+  });
+  return [retagged, ...rest].join("\n");
+}
+
 export async function renderDeb(job: Job): Promise<Record<string, string>> {
   const name = job.meta.name;
   // Each tool source declares what the distribution has to provide for it.
