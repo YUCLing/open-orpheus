@@ -43,6 +43,12 @@ export interface Job {
   tools?: ToolOverrides;
   /** The verbatim `packageManager` field, the integrity authority for pnpm. */
   packageManager?: string;
+  /** Ubuntu series a source package is uploaded for, e.g. `noble`. */
+  series?: string;
+  /** Debian revision for that upload, e.g. `1~jammy1`. */
+  revision?: string;
+  /** GPG key id for signing the `.dsc` and `.changes`; unsigned when absent. */
+  sign?: string;
   devDependencies?: Record<string, string>;
 }
 
@@ -58,6 +64,12 @@ export interface JobRequest {
   outDir?: string;
   /** Override where individual tools come from. */
   tools?: ToolOverrides;
+  /** Changelog distribution for a source package, e.g. `noble`. */
+  series?: string;
+  /** Debian revision for the changelog, e.g. `1~jammy1`. */
+  revision?: string;
+  /** GPG key id for signing the source package; unsigned when absent. */
+  sign?: string;
 }
 
 export const PROJECT_ROOT = resolve(import.meta.dirname, "..");
@@ -167,6 +179,9 @@ export async function resolveJob(request: JobRequest): Promise<Job> {
     pins,
     tools: request.tools,
     packageManager: pkg.packageManager,
+    series: request.series,
+    revision: request.revision,
+    sign: request.sign,
   };
 }
 
@@ -193,6 +208,17 @@ function assertRequest(request: JobRequest): void {
     );
   }
   if (request.tools !== undefined) assertToolSources(request.tools);
+  // These reach a changelog file and a gpg command line, so keep them to the
+  // shapes those accept.
+  if (request.series !== undefined && !/^[a-z][a-z0-9-]*$/.test(request.series)) {
+    throw new Error(`unknown series: ${request.series}`);
+  }
+  if (request.revision !== undefined && !/^[A-Za-z0-9.+~]+$/.test(request.revision)) {
+    throw new Error(`unknown revision: ${request.revision}`);
+  }
+  if (request.sign !== undefined && !/^[A-Fa-f0-9]{8,40}$/.test(request.sign)) {
+    throw new Error(`unknown signing key: ${request.sign}`);
+  }
 }
 
 /** Reject an unknown tool source before it reaches the plan. */

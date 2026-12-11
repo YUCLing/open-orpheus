@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { renderDeb } from "../render/deb.ts";
+import { renderDeb, retagRevision, retargetChangelog } from "../render/deb.ts";
+import { dpkgBuildArgs, sourceFiles } from "../formats/deb.ts";
 import { renderRpmSpec } from "../render/rpm.ts";
 import { resolveJob } from "../model.ts";
 
@@ -115,5 +116,65 @@ describe("metadata rendering", () => {
     expect(spec).not.toContain("BuildArch:");
     expect(spec).not.toContain("--install-tools");
     expect(spec).not.toContain("rustup");
+  });
+
+  it("retargets the changelog at an Ubuntu series", () => {
+    const changelog = "open-orpheus (0.22.0-1) unstable; urgency=medium\n\n  * Release.\n";
+    const retargeted = retargetChangelog(changelog, "noble");
+
+    // The PPA only accepts the series it publishes for.
+    expect(retargeted.split("\n")[0]).toBe("open-orpheus (0.22.0-1) noble; urgency=medium");
+    expect(retargeted).toContain("  * Release.");
+  });
+
+  it("asks dpkg to sign the source package when a key is given", async () => {
+    const key = "2F3ABD60AEEC35762552C9DF28602B3B436F6EBE";
+    const signed = await resolveJob({
+      format: "deb",
+      intent: "source",
+      mode: "source",
+      toolchain: "vendor",
+      sign: key,
+    });
+    // `-us`/`-uc` would suppress the signature, so they must be absent.
+    expect(dpkgBuildArgs(signed)).toEqual(["-S", "-sa", `-k${key}`]);
+
+    const unsigned = await resolveJob({
+      format: "deb",
+      intent: "source",
+      mode: "source",
+      toolchain: "vendor",
+    });
+    expect(dpkgBuildArgs(unsigned)).toEqual(["-S", "-sa", "-us", "-uc"]);
+  });
+
+  it("exports the whole uploadable source package", () => {
+    const files = sourceFiles([
+      "open-orpheus_0.22.1-1.dsc",
+      "open-orpheus_0.22.1.orig.tar.gz",
+      "open-orpheus_0.22.1-1.debian.tar.xz",
+      "open-orpheus_0.22.1-1_source.changes",
+      "open-orpheus_0.22.1-1_source.buildinfo",
+      "open-orpheus_0.22.1-1_amd64.deb",
+      "open-orpheus_0.22.1.orig.base.tar.gz",
+    ]);
+
+    // `dput` needs the .changes, and the .changes lists the .buildinfo.
+    expect(files).toEqual([
+      "open-orpheus_0.22.1-1.dsc",
+      "open-orpheus_0.22.1.orig.tar.gz",
+      "open-orpheus_0.22.1-1.debian.tar.xz",
+      "open-orpheus_0.22.1-1_source.changes",
+      "open-orpheus_0.22.1-1_source.buildinfo",
+    ]);
+  });
+
+  it("gives each series its own Debian revision", () => {
+    const changelog = "open-orpheus (0.22.1-1) jammy; urgency=medium\n\n  * Release.\n";
+    const retagged = retagRevision(changelog, "1~jammy1");
+
+    // Two series may not upload the same `.debian.tar.*` name, so the revision
+    // has to carry the series.
+    expect(retagged.split("\n")[0]).toBe("open-orpheus (0.22.1-1~jammy1) jammy; urgency=medium");
   });
 });
