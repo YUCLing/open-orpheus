@@ -66,6 +66,19 @@
   </screenshots>
 
   <releases>
+    <release version="0.22.1" date="2026-12-11">
+      <url type="details">https://github.com/YUCLing/open-orpheus/releases/tag/v0.22.1</url>
+      <description>
+        <ul>
+          <li>Added publishing to Launchpad PPA.</li>
+          <li xml:lang="zh-CN">新增发布到 Launchpad PPA。</li>
+          <li>Fixed anonymous registration possibly returning 400.</li>
+          <li xml:lang="zh-CN">修复匿名注册可能返回 400 的问题。</li>
+          <li>Window position is now stored in the database.</li>
+          <li xml:lang="zh-CN">窗口位置现已存储于数据库中。</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.22.0" date="2026-12-05">
       <url type="details">https://github.com/YUCLing/open-orpheus/releases/tag/v0.22.0</url>
       <description>

@@ -1,3 +1,11 @@
+open-orpheus (0.22.1-1) unstable; urgency=medium
+
+  * Added publishing to Launchpad PPA.
+  * Fixed anonymous registration possibly returning 400.
+  * Window position is now stored in the database.
+
+ -- YUCLing <luotianyi@luotianyi.me>  Fri, 11 Dec 2026 00:00:00 +0000
+
 open-orpheus (0.22.0-1) unstable; urgency=medium
 
   * Color picker now supports picking colors directly from the screen.
