@@ -2,6 +2,12 @@ name: Publish to Flathub
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish; empty uses package.json on the dispatched ref"
+        required: false
+        type: string
+        default: ""
 
 # Least privilege by default; the publish job widens this for its own needs.
 permissions:
@@ -29,7 +35,8 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
-          ref: ${{ github.ref }}
+          # An explicit version pins its tag; otherwise publish the dispatched ref.
+          ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || github.ref }}
           persist-credentials: false
 
       - name: Setup pnpm
@@ -44,9 +51,18 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Read version from package.json
+      - name: Resolve the version
         id: pkg
-        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ -n "$REQUESTED" ] && [ "$REQUESTED" != "$version" ]; then
+            echo "::error::requested ${REQUESTED} but the checked-out ref holds ${version}"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          echo "Publishing version: ${version}"
 
       - name: Determine source tag and compute SHA256
         id: source

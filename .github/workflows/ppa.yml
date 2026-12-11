@@ -1,0 +1,131 @@
+name: Upload to Launchpad PPA
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to publish; empty uses package.json on the dispatched ref"
+        required: false
+        type: string
+        default: ""
+      series:
+        description: "Comma-separated Ubuntu series; empty uses PPA_SERIES, else noble"
+        required: false
+        type: string
+        default: ""
+
+# Least privilege by default; the job widens this for its own needs.
+permissions:
+  contents: read
+
+concurrency:
+  # Serialize instead of cancel: overlapping uploads would race the archive.
+  group: ppa
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    name: Upload source package to Launchpad PPA
+    # The archive belongs to one Launchpad account, and only this repository
+    # holds the signing key, so a fork has nothing to upload to.
+    if: ${{ github.repository == 'YUCLing/open-orpheus' }}
+    runs-on: ubuntu-latest
+    environment:
+      name: release
+      deployment: false
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # An explicit version pins its tag; otherwise publish the dispatched ref.
+          ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || github.ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Resolve the version
+        id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if [ -n "$REQUESTED" ] && [ "$REQUESTED" != "$version" ]; then
+            echo "::error::requested ${REQUESTED} but the checked-out ref holds ${version}"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_ENV"
+          echo "Publishing version: ${version}"
+
+      - name: Install build and upload tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends debhelper dput
+
+      - name: Import the signing key
+        id: key
+        env:
+          KEY: ${{ secrets.LAUNCHPAD_GPG_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "::error::LAUNCHPAD_GPG_KEY is not set"
+            exit 1
+          fi
+          # Signing is unattended, so the key must have no passphrase.
+          printf '%s\n' "$KEY" | gpg --batch --import
+          fingerprint=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
+          test -n "$fingerprint" || { echo "LAUNCHPAD_GPG_KEY holds no secret key" >&2; exit 1; }
+          echo "fingerprint=${fingerprint}" >> "$GITHUB_OUTPUT"
+
+      - name: Build and upload each series
+        env:
+          SERIES_INPUT: ${{ inputs.series }}
+          SERIES_CONFIGURED: ${{ vars.PPA_SERIES }}
+          FINGERPRINT: ${{ steps.key.outputs.fingerprint }}
+        run: |
+          set -eu
+          # An explicit input wins, then the repository variable, then noble.
+          series_list=${SERIES_INPUT:-${SERIES_CONFIGURED:-noble}}
+          echo "Publishing for: ${series_list}"
+          pnpm install --frozen-lockfile --ignore-scripts
+          for series in $(printf '%s' "$series_list" | tr ',' ' '); do
+            [ -n "$series" ] || continue
+            # Validate before the name is used anywhere: the same rule the CLI
+            # applies (`^[a-z][a-z0-9-]*$`), but earlier, so nothing reaches a
+            # command line unvetted.
+            printf '%s' "$series" | grep -Eq '^[a-z][a-z0-9-]*$' || {
+              echo "::error::invalid Ubuntu series: ${series}"
+              exit 1
+            }
+            # The revision is a function of the series, not of this loop's
+            # position: a later `-f series=jammy` must not reuse the revision
+            # that `noble` already published. The `.debian.tar.*` name carries
+            # the revision, and the archive refuses one name with two contents.
+            revision="1~${series}1"
+            source_version="${version}-${revision}"
+            echo "::group::open-orpheus ${source_version} for ${series}"
+            # A published source is immutable, so a re-run for the same series is
+            # skipped rather than rejected by the archive.
+            # The version travels as an argument, never as Python source.
+            published=$(curl -fsS "https://api.launchpad.net/devel/~luorain/+archive/ubuntu/open-orpheus?ws.op=getPublishedSources&exact_match=true&source_name=open-orpheus&distro_series=https%3A%2F%2Fapi.launchpad.net%2Fdevel%2Fubuntu%2F${series}" \
+              | python3 -c 'import json,sys; version = sys.argv[1]; print(sum(1 for e in json.load(sys.stdin).get("entries", []) if e.get("source_package_version") == version))' "${source_version}")
+            if [ "$published" != "0" ]; then
+              echo "::notice::open-orpheus ${source_version} is already published for ${series}; skipping."
+              echo "::endgroup::"
+              continue
+            fi
+            pnpm packaging source --intent deb-src --series "$series" --revision "$revision" \
+              --sign "$FINGERPRINT" --out "out/make/deb-src/${series}"
+            ( cd "out/make/deb-src/${series}" && dput ppa:luorain/open-orpheus ./*.changes )
+            echo "::endgroup::"
+          done
