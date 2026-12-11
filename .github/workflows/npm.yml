@@ -1,0 +1,91 @@
+name: Stage plugin API on npm
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to stage; empty uses package.json on the dispatched ref"
+        required: false
+        type: string
+        default: ""
+
+# Least privilege by default; the job widens this for its own needs.
+permissions:
+  contents: read
+
+concurrency:
+  # Serialize instead of cancel: staging twice would race npm's queue.
+  group: npm
+  cancel-in-progress: false
+
+jobs:
+  stage:
+    name: Stage plugin API on npm
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      # Trusted publishing: npm exchanges this short-lived GitHub OIDC token
+      # for a stage credential. There is no NPM_TOKEN.
+      id-token: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # An explicit version pins its tag; otherwise stage the dispatched ref.
+          ref: ${{ inputs.version != '' && format('v{0}', inputs.version) || github.ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+          registry-url: https://registry.npmjs.org
+
+      - name: Resolve the version
+        id: version
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          version=$(node -p "require('./packages/plugin-api/package.json').version")
+          if [ -n "$REQUESTED" ] && [ "$REQUESTED" != "$version" ]; then
+            echo "::error::requested ${REQUESTED} but the checked-out ref holds ${version}"
+            exit 1
+          fi
+          echo "version=${version}" >> "$GITHUB_ENV"
+          echo "Staging version: ${version}"
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build plugin API
+        run: pnpm build:plugin-api
+
+      - name: Stage on npm
+        run: |
+          VERSION="$version"
+          if pnpm view "@open-orpheus/plugin-api@$VERSION" version >/dev/null 2>&1; then
+            echo "@open-orpheus/plugin-api@$VERSION is already published; skipping"
+            exit 0
+          fi
+
+          cd packages/plugin-api
+          pnpm stage publish --provenance --access public --ignore-scripts --no-git-checks
+
+          {
+            echo "### Plugin API staged for approval"
+            echo ""
+            echo "\`@open-orpheus/plugin-api@$VERSION\` is in npm's staged queue and is not installable yet."
+            echo "Approve it with 2FA from npmjs.com → the package → Staged versions, or locally:"
+            echo ""
+            echo '```sh'
+            echo "pnpm stage list"
+            echo "pnpm stage approve <stage-id>"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

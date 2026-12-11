@@ -287,156 +287,35 @@ jobs:
         continue-on-error: true
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh workflow run flathub.yml --ref main
+          VERSION: ${{ inputs.version }}
+        # Dispatched from main: the `release` and `flathub` environments only
+        # allow deployments from that branch. The version input pins the
+        # checkout to tag v<version> inside each workflow.
+        run: gh workflow run flathub.yml --ref main -f "version=${VERSION}"
 
-  ppa:
-    name: Upload source package to Launchpad PPA
-    # The archive belongs to one Launchpad account, and only this repository
-    # holds the signing key, so a fork has nothing to upload to. `PPA_SERIES`
-    # is a comma-separated list of Ubuntu series, e.g. "noble,jammy".
-    if: ${{ github.repository == 'YUCLing/open-orpheus' && vars.PPA_SERIES != '' }}
-    needs: [prepare, publish]
-    runs-on: ubuntu-latest
-    environment:
-      name: release
-      deployment: false
-    permissions:
-      contents: read
-    env:
-      PPA_SERIES: ${{ vars.PPA_SERIES }}
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
-          # The bump commit `prepare` pushed, not a moving branch.
-          ref: ${{ needs.prepare.outputs.commit-sha }}
-          persist-credentials: false
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-
-      - name: Install build and upload tools
-        run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends debhelper dput
-
-      - name: Import the signing key
-        id: key
+      - name: Trigger PPA upload workflow
+        continue-on-error: true
         env:
-          KEY: ${{ secrets.LAUNCHPAD_GPG_KEY }}
-        run: |
-          if [ -z "$KEY" ]; then
-            echo "::warning::LAUNCHPAD_GPG_KEY is not set; skipping the PPA upload."
-            echo "enabled=false" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          # The key must have no passphrase: dpkg-buildpackage signs unattended.
-          printf '%s\n' "$KEY" | gpg --batch --import
-          fingerprint=$(gpg --batch --list-secret-keys --with-colons | awk -F: '/^fpr:/ {print $10; exit}')
-          test -n "$fingerprint" || { echo "LAUNCHPAD_GPG_KEY holds no secret key" >&2; exit 1; }
-          echo "enabled=true" >> "$GITHUB_OUTPUT"
-          echo "fingerprint=${fingerprint}" >> "$GITHUB_OUTPUT"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        # Dispatched from main: the `release` and `flathub` environments only
+        # allow deployments from that branch. The version input pins the
+        # checkout to tag v<version> inside each workflow.
+        run: gh workflow run ppa.yml --ref main -f "version=${VERSION}"
 
-      - name: Build and upload each series
-        if: steps.key.outputs.enabled == 'true'
+      - name: Trigger npm staging workflow
+        continue-on-error: true
         env:
-          FINGERPRINT: ${{ steps.key.outputs.fingerprint }}
-        run: |
-          set -eu
-          pnpm install --frozen-lockfile --ignore-scripts
-          version=$(node -p "require('./package.json').version")
-          first=1
-          for series in $(printf '%s' "$PPA_SERIES" | tr ',' ' '); do
-            [ -n "$series" ] || continue
-            # Each series needs its own revision: the `.debian.tar.*` name carries
-            # it, and the archive refuses one name with two different contents.
-            if [ "$first" = 1 ]; then revision=1; first=0; else revision="1~${series}1"; fi
-            source_version="${version}-${revision}"
-            echo "::group::open-orpheus ${source_version} for ${series}"
-            # A published source is immutable, so a re-run for the same series
-            # is skipped rather than rejected by the archive.
-            published=$(curl -fsS "https://api.launchpad.net/devel/~luorain/+archive/ubuntu/open-orpheus?ws.op=getPublishedSources&exact_match=true&source_name=open-orpheus&distro_series=https%3A%2F%2Fapi.launchpad.net%2Fdevel%2Fubuntu%2F${series}" \
-              | python3 -c "import json,sys; print(sum(1 for e in json.load(sys.stdin).get('entries',[]) if e.get('source_package_version') == '${source_version}'))")
-            if [ "$published" != "0" ]; then
-              echo "::notice::open-orpheus ${source_version} is already published for ${series}; skipping."
-              echo "::endgroup::"
-              continue
-            fi
-            pnpm packaging source --intent deb-src --series "$series" --revision "$revision" \
-              --sign "$FINGERPRINT" --out "out/make/deb-src/${series}"
-            ( cd "out/make/deb-src/${series}" && dput ppa:luorain/open-orpheus ./*.changes )
-            echo "::endgroup::"
-          done
-
-  publish-sdk:
-    name: Stage plugin API on npm
-    needs: [prepare, build, publish]
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      contents: read
-      # Trusted publishing: npm exchanges this short-lived GitHub OIDC token
-      # for a stage credential. There is no NPM_TOKEN.
-      id-token: write
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          submodules: recursive
-          ref: ${{ needs.prepare.outputs.commit-sha }}
-          persist-credentials: false
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 24
-          cache: pnpm
-          registry-url: https://registry.npmjs.org
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
-
-      - name: Build plugin API
-        run: pnpm build:plugin-api
-
-      - name: Stage on npm
-        run: |
-          VERSION="$(node -p "require('./packages/plugin-api/package.json').version")"
-          if pnpm view "@open-orpheus/plugin-api@$VERSION" version >/dev/null 2>&1; then
-            echo "@open-orpheus/plugin-api@$VERSION is already published; skipping"
-            exit 0
-          fi
-
-          cd packages/plugin-api
-          pnpm stage publish --provenance --access public --ignore-scripts --no-git-checks
-
-          {
-            echo "### Plugin API staged for approval"
-            echo ""
-            echo "\`@open-orpheus/plugin-api@$VERSION\` is in npm's staged queue and is not installable yet."
-            echo "Approve it with 2FA from npmjs.com → the package → Staged versions, or locally:"
-            echo ""
-            echo '```sh'
-            echo "pnpm stage list"
-            echo "pnpm stage approve <stage-id>"
-            echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ inputs.version }}
+        # Dispatched from main: the `release` and `flathub` environments only
+        # allow deployments from that branch. The version input pins the
+        # checkout to tag v<version> inside each workflow.
+        run: gh workflow run npm.yml --ref main -f "version=${VERSION}"
 
   cleanup:
     name: Clean up draft release on failure
-    needs: [prepare, build, publish, ppa, publish-sdk]
+    needs: [prepare, build, publish]
     if: failure() || cancelled()
     runs-on: ubuntu-latest
     environment:
