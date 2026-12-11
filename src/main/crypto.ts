@@ -26,7 +26,12 @@ export const EAPI_SEPARATOR = "-36cd479b6b5-";
  * Algorithm:
  *   1. XOR each byte of the UTF-8 encoded ID against the repeating key
  *   2. MD5-hash the XORed bytes  →  16 raw bytes
- *   3. Base64-encode the raw MD5 digest
+ *   3. URL-safe Base64-encode the raw MD5 digest (`+` → `-`, `/` → `_`, padding kept)
+ *
+ * Step 3 must be URL-safe Base64: the server compares the digest against its own
+ * URL-safe encoding. Standard Base64 yields `+` or `/` for ~48.67% of random IDs,
+ * and those requests are rejected with `{"code": 400}`. The trailing `==` padding
+ * is part of the expected value, so `base64url` (which strips it) must not be used.
  */
 export function encodeAnonymousId(anonymousId: string): string {
   const input = Buffer.from(anonymousId, "utf8");
@@ -40,8 +45,8 @@ export function encodeAnonymousId(anonymousId: string): string {
   // Step 2 — MD5 hash the XORed bytes  →  16 raw bytes
   const digest = createHash("md5").update(xored).digest();
 
-  // Step 3 — Base64-encode the raw digest
-  return digest.toString("base64");
+  // Step 3 — URL-safe Base64-encode the raw digest, preserving the `==` padding
+  return digest.toString("base64").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
 /**
