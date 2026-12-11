@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 
 import { beforeAll, describe, expect, it } from "vitest";
 
@@ -19,18 +19,26 @@ beforeAll(() => {
 });
 
 describe("encodeAnonymousId", () => {
-  it("produces a base64 MD5 digest", () => {
-    // 16 bytes of MD5 → 24 base64 characters including padding.
+  // The digest is Base64 encoded, then made URL-safe without touching padding.
+  const fromUrlSafeBase64 = (encoded: string): Buffer =>
+    Buffer.from(encoded.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+
+  it("produces a URL-safe base64 MD5 digest with padding", () => {
+    // 16 bytes of MD5 → 24 base64 characters including `==` padding.
     const encoded = encodeAnonymousId("test");
     expect(encoded).toHaveLength(24);
-    expect(Buffer.from(encoded, "base64")).toHaveLength(16);
+    expect(encoded).toMatch(/^[A-Za-z0-9_-]+==$/);
+    expect(encoded).not.toMatch(/[+/]/);
+    expect(fromUrlSafeBase64(encoded)).toHaveLength(16);
   });
 
-  it("matches the XOR + MD5 + base64 pipeline", () => {
+  it("matches the XOR + MD5 + url-safe base64 pipeline", () => {
     // Reference values produced by an independent implementation of the
-    // documented algorithm (XOR with `3go8&$8*3*3h0k(2)2`, MD5, base64).
-    expect(encodeAnonymousId("test")).toBe("+j1v8jOoHswne3BAqm/0Fg==");
-    expect(encodeAnonymousId("12345")).toBe("SOJgz/ObU1tgyRJptBgDTA==");
+    // documented algorithm (XOR with `3go8&$8*3*3h0k(2)2`, MD5, url-safe base64).
+    // `test` and `12345` are chosen because their standard base64 forms contain
+    // `+`/`/`, which is exactly what the server used to reject with `code: 400`.
+    expect(encodeAnonymousId("test")).toBe("-j1v8jOoHswne3BAqm_0Fg==");
+    expect(encodeAnonymousId("12345")).toBe("SOJgz_ObU1tgyRJptBgDTA==");
   });
 
   it("hashes the empty string to the MD5 of the empty digest", () => {
@@ -43,7 +51,14 @@ describe("encodeAnonymousId", () => {
   });
 
   it("handles multi-byte characters", () => {
-    expect(Buffer.from(encodeAnonymousId("不完美人生指南"), "base64")).toHaveLength(16);
+    expect(fromUrlSafeBase64(encodeAnonymousId("不完美人生指南"))).toHaveLength(16);
+  });
+
+  it("never emits `+` or `/` for random IDs", () => {
+    for (let i = 0; i < 500; i++) {
+      const id = randomBytes(26).toString("hex").toUpperCase();
+      expect(encodeAnonymousId(id)).toMatch(/^[A-Za-z0-9_-]+==$/);
+    }
   });
 });
 
