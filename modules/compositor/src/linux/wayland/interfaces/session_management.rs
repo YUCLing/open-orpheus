@@ -8,9 +8,12 @@
 //! the surface's first commit, which is the window `restore_toplevel` requires.
 //!
 //! A toplevel's `xdg_toplevel_session_v1` handle is destroyed together with the
-//! toplevel. The handle carries the name but not the stored state, so the name
-//! becomes free for the next incarnation while the compositor keeps the state;
-//! an on-demand window can be hidden and shown again without losing placement.
+//! toplevel. That releases the handle, not necessarily the name: the protocol
+//! frees a name only through `xdg_session_v1.remove_toplevel`, and Mutter keeps
+//! the name for the life of the session object, so a window that is hidden and
+//! shown again (Chromium destroys and rebuilds its toplevel) has to have its
+//! name removed before it can be restored under it again. KWin drops the name
+//! with the handle, where the removal is a no-op and the stored state restores.
 //!
 //! The protocol objects are injected on the client's connection, so their ids
 //! come from the recycled-id pool and every event the compositor sends for them
@@ -39,6 +42,8 @@ const REQ_GET_SESSION: u16 = 1;
 const REQ_ADD_TOPLEVEL: u16 = 2;
 /// `xdg_session_v1.restore_toplevel(new_id, toplevel, name)`.
 const REQ_RESTORE_TOPLEVEL: u16 = 3;
+/// `xdg_session_v1.remove_toplevel(name)`.
+const REQ_REMOVE_TOPLEVEL: u16 = 4;
 
 pub(crate) const REASON_LAUNCH: u32 = 1;
 pub(crate) const REASON_RECOVER: u32 = 2;
@@ -214,6 +219,17 @@ pub(crate) struct SessionState {
     pub(crate) real_toplevels: HashMap<u32, u32>,
     /// Live toplevels and the session handle that keeps their name.
     pub(crate) associations: HashMap<u32, Association>,
+    /// Every name this session object has been told about, whether or not a
+    /// toplevel still holds it.
+    ///
+    /// A compositor keeps a name for the life of the session object: the
+    /// protocol only frees one through `remove_toplevel`, and it does not
+    /// require the name to be dropped when the `xdg_toplevel_session_v1`
+    /// handle that held it is destroyed. Mutter keeps it; KWin drops it. So a
+    /// name that has been used once may only be handed to the compositor again
+    /// after an explicit `remove_toplevel`, or the request is answered with the
+    /// `name_in_use` protocol error — which kills the display connection.
+    pub(crate) taken_names: HashSet<String>,
     /// How many replacements of a name that is still live have been granted.
     pub(crate) incarnations: u32,
     /// Surfaces that have seen a commit, so a late title cannot attempt a
@@ -292,8 +308,9 @@ pub(crate) fn forget_toplevel(conn: &mut WaylandConn, toplevel: u32) {
 /// Stop tracking a toplevel that the client is destroying.
 ///
 /// The returned request destroys its `xdg_toplevel_session_v1`. The compositor
-/// keeps the stored state (only `remove_toplevel` deletes it), but the name is
-/// no longer held by a live handle, so the next incarnation can restore it.
+/// keeps the stored state (only `remove_toplevel` deletes it), and it may keep
+/// the name too — see [`SessionState::taken_names`] — so the next incarnation
+/// frees the name before it re-associates it.
 pub(crate) fn on_toplevel_destroyed(
     conn: &mut WaylandConn,
     toplevel: u32,
@@ -330,6 +347,9 @@ impl Interface for XdgSessionManager {
             state.manager_global = None;
             state.manager_id = None;
             state.session_id = None;
+            // A session object cannot outlive the manager that created it, so
+            // the names it held are gone with it.
+            state.taken_names.clear();
         }
     }
 
@@ -338,6 +358,7 @@ impl Interface for XdgSessionManager {
         if state.manager_id == Some(id) {
             state.manager_id = None;
             state.session_id = None;
+            state.taken_names.clear();
         }
     }
 }
@@ -357,6 +378,7 @@ impl Interface for XdgSession {
         let state = state(conn);
         if state.session_id == Some(id) {
             state.session_id = None;
+            state.taken_names.clear();
         }
     }
 }
@@ -439,6 +461,20 @@ fn restore_toplevel(
     message(session_id, REQ_RESTORE_TOPLEVEL, &body)
 }
 
+/// Free a name and let the compositor drop the state stored under it.
+///
+/// `xdg_session_v1.remove_toplevel` is the only request that frees a name. A
+/// compositor that still holds the name (Mutter keeps it after the toplevel
+/// session handle is gone) answers a later `add_toplevel`/`restore_toplevel`
+/// for it with `name_in_use`, a protocol error. A compositor that already
+/// dropped it (KWin drops it with the handle) treats the removal as a no-op,
+/// so pairing it with a re-association is safe on both.
+fn remove_toplevel(session_id: u32, name: &str) -> Vec<u8> {
+    let mut body = Vec::new();
+    push_string(&mut body, name);
+    message(session_id, REQ_REMOVE_TOPLEVEL, &body)
+}
+
 /// Take `count` compositor-confirmed ids from the recycled pool.
 fn allocate_ids(conn: &mut WaylandConn, count: usize) -> Option<Vec<u32>> {
     let state = objects::object_state(conn);
@@ -513,6 +549,16 @@ pub(crate) fn on_window_named(
         return Vec::new();
     }
 
+    // A name the session object has already been told about is still held by
+    // the compositor, even though the toplevel that used it is gone: the
+    // protocol frees a name only through `remove_toplevel`. Chromium destroys
+    // and recreates the `xdg_toplevel` when an on-demand window is hidden and
+    // shown again, so the second association of an on-demand window would be a
+    // `name_in_use` protocol error — fatal for the display connection. Free the
+    // name first; a compositor that already dropped it treats the removal as a
+    // no-op (and KWin keeps the stored state, so the window still restores).
+    let rebind = !needs_session && session.taken_names.contains(&association_name);
+
     let count = if needs_session { 3 } else { 1 };
     let Some(ids) = allocate_ids(conn, count) else {
         return Vec::new();
@@ -536,6 +582,9 @@ pub(crate) fn on_window_named(
     let session_object = existing_session_id
         .or(session_id)
         .expect("a session object exists once its id was allocated");
+    if rebind {
+        out.push(remove_toplevel(session_object, &association_name));
+    }
     out.push(if restore {
         restore_toplevel(
             session_object,
@@ -558,7 +607,10 @@ pub(crate) fn on_window_named(
         if let (Some(manager_id), Some(session_id)) = (manager_id, session_id) {
             session.manager_id = Some(manager_id);
             session.session_id = Some(session_id);
+            // The ids name a new session object, which starts with no names.
+            session.taken_names.clear();
         }
+        session.taken_names.insert(association_name.clone());
         session.associations.insert(
             toplevel,
             Association {
@@ -831,15 +883,60 @@ mod tests {
         note_toplevel(&mut conn, 10, 31);
         let out = on_window_named(FD, &mut conn, 31, "window-1");
         let messages = crate::linux::wayland::codec::decode(&out.concat()).0;
-        assert_eq!(messages.len(), 1, "the session already exists");
-        assert_eq!(messages[0].opcode, REQ_RESTORE_TOPLEVEL);
+        assert_eq!(messages.len(), 2, "the session already exists");
+        assert_eq!(messages[0].opcode, REQ_REMOVE_TOPLEVEL);
+        assert_eq!(messages[1].opcode, REQ_RESTORE_TOPLEVEL);
 
         let mut body = word(53);
         body.extend_from_slice(&word(31));
         body.extend_from_slice(&wl_string("main"));
         assert_eq!(
-            messages[0].raw(),
+            messages[1].raw(),
             test_message(51, REQ_RESTORE_TOPLEVEL, &body).raw()
+        );
+    }
+
+    #[test]
+    fn a_name_used_before_is_removed_before_it_is_restored() {
+        // This is the crash this module exists to not cause: the compositor
+        // keeps a name after the toplevel that used it is gone (Mutter), so a
+        // re-show of the same window must free it before restoring, or the
+        // connection dies with `name_in_use`.
+        let (_serial, mut conn) = fixture();
+        assert!(!on_window_named(FD, &mut conn, 30, "window-1").is_empty());
+
+        let destroy = on_toplevel_destroyed(&mut conn, 30).expect("the handle is destroyed");
+        assert_eq!(destroy, test_message(52, 0, &[]).raw());
+        assert!(state_ref(&conn).unwrap().taken_names.contains("main"));
+
+        note_toplevel(&mut conn, 10, 31);
+        let out = on_window_named(FD, &mut conn, 31, "window-1");
+        let messages = crate::linux::wayland::codec::decode(&out.concat()).0;
+        assert_eq!(messages.len(), 2);
+        assert_eq!(messages[0].object_id, 51, "on the existing session");
+        assert_eq!(
+            messages[0].raw(),
+            test_message(
+                51,
+                REQ_REMOVE_TOPLEVEL,
+                &wl_string("main"),
+            )
+            .raw()
+        );
+        assert_eq!(messages[1].opcode, REQ_RESTORE_TOPLEVEL);
+        assert!(state_ref(&conn).unwrap().taken_names.contains("main"));
+    }
+
+    #[test]
+    fn a_fresh_name_is_not_removed_first() {
+        let (_serial, mut conn) = fixture();
+        let out = on_window_named(FD, &mut conn, 30, "window-1");
+        let messages = crate::linux::wayland::codec::decode(&out.concat()).0;
+        assert!(
+            messages
+                .iter()
+                .all(|message| message.opcode != REQ_REMOVE_TOPLEVEL),
+            "the first association of a name has nothing to free"
         );
     }
 
@@ -863,6 +960,10 @@ mod tests {
         assert_eq!(
             add_toplevel(51, 52, 30, "main"),
             test_message(51, REQ_ADD_TOPLEVEL, &toplevel).raw()
+        );
+        assert_eq!(
+            remove_toplevel(51, "main"),
+            test_message(51, REQ_REMOVE_TOPLEVEL, &wl_string("main")).raw()
         );
     }
 

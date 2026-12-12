@@ -188,8 +188,11 @@ impl Interface for XdgToplevel {
         match ctx.msg.opcode {
             REQ_SET_TITLE => title::on_set_title(Some(ctx.fd), ctx.conn, ctx.msg, ctx.effects),
             REQ_DESTROY => {
-                // Release the session handle first: its name becomes free while
-                // the compositor keeps the stored state for the next show.
+                // Release the session handle with the toplevel. That is not
+                // what frees the name: the next incarnation removes it before
+                // re-associating, because a compositor may keep it (Mutter
+                // does) and answering a reused name with `name_in_use` would
+                // take the display connection down.
                 let session_destroy =
                     crate::linux::wayland::interfaces::session_management::on_toplevel_destroyed(
                         ctx.conn,
