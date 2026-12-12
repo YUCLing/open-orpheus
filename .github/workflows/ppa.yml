@@ -70,7 +70,7 @@ jobs:
       - name: Install build and upload tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends debhelper dput
+          sudo apt-get install -y --no-install-recommends build-essential debhelper dput
 
       - name: Import the signing key
         id: key
@@ -93,20 +93,22 @@ jobs:
           SERIES_CONFIGURED: ${{ vars.PPA_SERIES }}
           FINGERPRINT: ${{ steps.key.outputs.fingerprint }}
         run: |
-          set -eu
+          # `pipefail` matters: the archive query is a pipeline, and its failure
+          # must not read as "already published".
+          set -euo pipefail
           # An explicit input wins, then the repository variable, then noble.
           series_list=${SERIES_INPUT:-${SERIES_CONFIGURED:-noble}}
           echo "Publishing for: ${series_list}"
           pnpm install --frozen-lockfile --ignore-scripts
-          for series in $(printf '%s' "$series_list" | tr ',' ' '); do
-            [ -n "$series" ] || continue
+          publish_series() {
+            local series="$1"
             # Validate before the name is used anywhere: the same rule the CLI
             # applies (`^[a-z][a-z0-9-]*$`), but earlier, so nothing reaches a
             # command line unvetted.
-            printf '%s' "$series" | grep -Eq '^[a-z][a-z0-9-]*$' || {
+            if ! printf '%s' "$series" | grep -Eq '^[a-z][a-z0-9-]*$'; then
               echo "::error::invalid Ubuntu series: ${series}"
-              exit 1
-            }
+              return 1
+            fi
             # The revision is a function of the series, not of this loop's
             # position: a later `-f series=jammy` must not reuse the revision
             # that `noble` already published. The `.debian.tar.*` name carries
@@ -115,17 +117,45 @@ jobs:
             source_version="${version}-${revision}"
             echo "::group::open-orpheus ${source_version} for ${series}"
             # A published source is immutable, so a re-run for the same series is
-            # skipped rather than rejected by the archive.
-            # The version travels as an argument, never as Python source.
-            published=$(curl -fsS "https://api.launchpad.net/devel/~luorain/+archive/ubuntu/open-orpheus?ws.op=getPublishedSources&exact_match=true&source_name=open-orpheus&distro_series=https%3A%2F%2Fapi.launchpad.net%2Fdevel%2Fubuntu%2F${series}" \
-              | python3 -c 'import json,sys; version = sys.argv[1]; print(sum(1 for e in json.load(sys.stdin).get("entries", []) if e.get("source_package_version") == version))' "${source_version}")
+            # skipped rather than rejected by the archive. The version travels as
+            # an argument, never as Python source.
+            # A failed query must not read as "nothing published yet".
+            if ! published=$(curl -fsS "https://api.launchpad.net/devel/~luorain/+archive/ubuntu/open-orpheus?ws.op=getPublishedSources&exact_match=true&source_name=open-orpheus&distro_series=https%3A%2F%2Fapi.launchpad.net%2Fdevel%2Fubuntu%2F${series}" \
+              | python3 -c 'import json,sys; version = sys.argv[1]; print(sum(1 for e in json.load(sys.stdin).get("entries", []) if e.get("source_package_version") == version))' "${source_version}"); then
+              echo "::error::could not query the archive for ${series}"
+              echo "::endgroup::"
+              return 1
+            fi
             if [ "$published" != "0" ]; then
               echo "::notice::open-orpheus ${source_version} is already published for ${series}; skipping."
               echo "::endgroup::"
-              continue
+              return 0
             fi
-            pnpm packaging source --intent deb-src --series "$series" --revision "$revision" \
-              --sign "$FINGERPRINT" --out "out/make/deb-src/${series}"
-            ( cd "out/make/deb-src/${series}" && dput ppa:luorain/open-orpheus ./*.changes )
+            # This function is invoked as `publish_series ... || failures=...`,
+            # a context where Bash ignores `set -e`, so every step is checked.
+            if ! pnpm packaging source --intent deb-src --series "$series" --revision "$revision" \
+              --sign "$FINGERPRINT" --out "out/make/deb-src/${series}"; then
+              echo "::error::could not build the source package for ${series}"
+              echo "::endgroup::"
+              return 1
+            fi
+            if ! ( cd "out/make/deb-src/${series}" && dput ppa:luorain/open-orpheus ./*.changes ); then
+              echo "::error::could not upload the source package for ${series}"
+              echo "::endgroup::"
+              return 1
+            fi
             echo "::endgroup::"
+            return 0
+          }
+
+          # One unsupported series must not abandon the others; the job fails at
+          # the end with the list of what did not publish.
+          failures=""
+          for series in $(printf '%s' "$series_list" | tr ',' ' '); do
+            [ -n "$series" ] || continue
+            publish_series "$series" || failures="${failures} ${series}"
           done
+          if [ -n "$failures" ]; then
+            echo "::error::failed series:${failures}"
+            exit 1
+          fi
