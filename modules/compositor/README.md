@@ -342,15 +342,24 @@ committed yet. The proxy emits, immediately after the rewritten title:
 
 1. `wl_registry.bind(xdg_session_manager_v1)` and
    `xdg_session_manager_v1.get_session(...)`, once per connection;
-2. `xdg_session_v1.restore_toplevel(...)` for a name that is not currently
+2. `xdg_session_v1.remove_toplevel(name)` when this session object has already
+   used that name;
+3. `xdg_session_v1.restore_toplevel(...)` for a name that is not currently
    held by a live toplevel, or `xdg_session_v1.add_toplevel(...)` while it is.
 
 On `xdg_toplevel.destroy` the proxy also destroys that toplevel's
-`xdg_toplevel_session_v1` handle. The handle owns the name but not the stored
-state (`remove_toplevel` is what deletes state), so destroying it frees the name
-while the compositor keeps the data. An on-demand window that is hidden and
-shown again therefore restores under the same name; a second window created
-while the first is still alive gets a unique name instead.
+`xdg_toplevel_session_v1` handle. That releases the handle, not the name: a name
+is freed only by `xdg_session_v1.remove_toplevel`, and a compositor is not
+required to drop it when the handle goes away. Mutter keeps it for the life of
+the session object, so a hidden-and-shown window — Chromium destroys and rebuilds
+its `xdg_toplevel` — would be answered with the fatal `name_in_use` error if the
+proxy simply restored the name again. The proxy therefore removes a name it has
+already used immediately before re-associating it. KWin drops the name together
+with the handle, where the removal is a no-op and the stored state still
+restores; Mutter drops the state with the name, so on Mutter a window that is
+hidden and shown again comes back at the compositor's placement rather than its
+saved one, while the next launch still restores it. A second window created while
+the first is still alive gets a unique name instead.
 
 The order matters: `restore_toplevel` must reach the compositor before the
 surface's first commit, and the role transaction may still be holding that
