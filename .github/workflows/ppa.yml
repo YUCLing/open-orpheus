@@ -100,6 +100,7 @@ jobs:
           series_list=${SERIES_INPUT:-${SERIES_CONFIGURED:-noble}}
           echo "Publishing for: ${series_list}"
           pnpm install --frozen-lockfile --ignore-scripts
+
           publish_series() {
             local series="$1"
             # Validate before the name is used anywhere: the same rule the CLI
@@ -133,19 +134,42 @@ jobs:
             fi
             # This function is invoked as `publish_series ... || failures=...`,
             # a context where Bash ignores `set -e`, so every step is checked.
-            if ! pnpm packaging source --intent deb-src --series "$series" --revision "$revision" \
-              --sign "$FINGERPRINT" --out "out/make/deb-src/${series}"; then
-              echo "::error::could not build the source package for ${series}"
-              echo "::endgroup::"
-              return 1
-            fi
-            if ! ( cd "out/make/deb-src/${series}" && dput ppa:luorain/open-orpheus ./*.changes ); then
-              echo "::error::could not upload the source package for ${series}"
-              echo "::endgroup::"
-              return 1
-            fi
+            #
+            # A failed build is retried from scratch; a failed upload retries the
+            # same `.changes`, because rebuilding would produce a different
+            # `orig.tar.gz` that the archive would reject as a second copy.
+            local attempt=1
+            local max_attempts=3
+            local built=""
+            while [ "$attempt" -le "$max_attempts" ]; do
+              if [ -z "$built" ]; then
+                if pnpm packaging source --intent deb-src --series "$series" --revision "$revision" \
+                  --sign "$FINGERPRINT" --out "out/make/deb-src/${series}"; then
+                  built=1
+                else
+                  echo "::warning::build attempt ${attempt}/${max_attempts} failed for ${series}"
+                  attempt=$((attempt + 1))
+                  # No point sleeping after the final attempt.
+                  if [ "$attempt" -le "$max_attempts" ]; then
+                    sleep $((attempt * 10))
+                  fi
+                  continue
+                fi
+              fi
+              if ( cd "out/make/deb-src/${series}" && dput ppa:luorain/open-orpheus ./*.changes ); then
+                echo "::endgroup::"
+                return 0
+              fi
+              echo "::warning::upload attempt ${attempt}/${max_attempts} failed for ${series}"
+              attempt=$((attempt + 1))
+              # No point sleeping after the final attempt.
+              if [ "$attempt" -le "$max_attempts" ]; then
+                sleep $((attempt * 10))
+              fi
+            done
+            echo "::error::could not publish ${series} after ${max_attempts} attempts"
             echo "::endgroup::"
-            return 0
+            return 1
           }
 
           # One unsupported series must not abandon the others; the job fails at
