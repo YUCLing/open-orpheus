@@ -99,6 +99,19 @@ describe("metadata rendering", () => {
     expect(spec).toContain("BuildRequires:");
     expect(spec).toContain("nodejs");
     expect(spec).toContain("pnpm");
+
+    // The wasm tool axis is two binaries, and only the distribution can
+    // provide wasm-bindgen and wasm-opt.
+    const wasm = await resolveJob({
+      format: "deb",
+      intent: "source",
+      mode: "source",
+      toolchain: "vendor",
+      tools: { wasm: "system" },
+    });
+    const control = (await renderDeb(wasm)).control;
+    expect(control).toContain("wasm-bindgen");
+    expect(control).toContain("binaryen");
   });
 
   it("renders an offline RPM spec with vendor source and no BuildArch", async () => {

@@ -1,0 +1,79 @@
+name: Install Binaryen
+description: Install the Binaryen release pinned in tools/config/toolchain.ts and publish its wasm-opt path.
+
+outputs:
+  path:
+    description: Absolute path of the installed wasm-opt.
+    value: ${{ steps.install.outputs.path }}
+
+runs:
+  using: composite
+  steps:
+    - name: Download, verify and unpack
+      id: install
+      shell: bash
+      run: |
+        set -euo pipefail
+
+        version=$(sed -n 's/.*BINARYEN_VERSION = "\([^"]*\)".*/\1/p' tools/config/toolchain.ts)
+        if [ -z "$version" ]; then
+          echo "::error::Cannot read BINARYEN_VERSION from tools/config/toolchain.ts" >&2
+          exit 1
+        fi
+
+        # Binaryen publishes one archive per platform, named after the match
+        # between the release and the CPU.
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64) asset=x86_64-linux ;;
+          Linux-ARM64) asset=aarch64-linux ;;
+          macOS-X64) asset=x86_64-macos ;;
+          macOS-ARM64) asset=arm64-macos ;;
+          Windows-X64) asset=x86_64-windows ;;
+          Windows-ARM64) asset=arm64-windows ;;
+          *)
+            echo "::error::Binaryen publishes no $RUNNER_OS-$RUNNER_ARCH archive" >&2
+            exit 1
+            ;;
+        esac
+
+        file="binaryen-version_${version}-${asset}.tar.gz"
+        url="https://github.com/WebAssembly/binaryen/releases/download/version_${version}/${file}"
+        # Git Bash hands out Windows paths with backslashes; every tool below
+        # also accepts them with forward slashes, which keeps `tar -C` simple.
+        root="${RUNNER_TEMP//\\//}/binaryen-${version}"
+        mkdir -p "$root"
+
+        curl --fail --location --silent --show-error --retry 3 -o "$root/$file" "$url"
+        curl --fail --location --silent --show-error --retry 3 -o "$root/$file.sha256" "$url.sha256"
+
+        # The runners all have Node set up before this action, and unlike
+        # sha256sum it is present on Windows without relying on Git Bash
+        # coreutils. The sidecar is `<digest>  <filename>`.
+        node --input-type=module -e '
+          import { createHash } from "node:crypto";
+          import { readFileSync } from "node:fs";
+          const [file, sidecar] = process.argv.slice(1);
+          const want = readFileSync(sidecar, "utf8").trim().split(/\s+/)[0];
+          const got = createHash("sha256").update(readFileSync(file)).digest("hex");
+          if (got !== want) {
+            console.error(`sha256 mismatch for ${file}: ${got} != ${want}`);
+            process.exit(1);
+          }
+        ' "$root/$file" "$root/$file.sha256"
+
+        # GNU tar (Git Bash on Windows) reads the `D:` of an absolute Windows
+        # path as a remote host and tries to connect to it. Extracting from the
+        # archive's own directory keeps the name relative and colon-free.
+        (
+          cd "$root"
+          tar -xzf "$file"
+        )
+
+        # Publish the binary instead of appending to GITHUB_PATH: the module
+        # build is the only consumer, and a job-wide PATH entry is both wider
+        # than needed and an environment-file write zizmor flags.
+        binary="$root/binaryen-version_${version}/bin/wasm-opt"
+        if [ "$RUNNER_OS" = "Windows" ]; then
+          binary="$binary.exe"
+        fi
+        echo "path=$binary" >> "$GITHUB_OUTPUT"

@@ -7,7 +7,7 @@
     "dist"
   ],
   "scripts": {
-    "build": "cargo build --target wasm32-unknown-unknown --release && wasm-bindgen --out-dir dist --target web ../../target/wasm32-unknown-unknown/release/audio_effect.wasm"
+    "build": "cargo build --target wasm32-unknown-unknown --release && wasm-bindgen --out-dir dist --target web ../../target/wasm32-unknown-unknown/release/audio_effect.wasm && node ../../tools/scripts/optimize-wasm.ts dist/audio_effect_bg.wasm"
   },
   "keywords": [],
   "author": "",

@@ -6,12 +6,13 @@ import { assertHostArch, toNodeArch, toPackageArch, type PackageArch } from "./c
 import { artifactDir } from "./core/artifact.ts";
 import type { ToolOverrides } from "./tools/source.ts";
 import type { PackageMeta } from "./core/types.ts";
-import { NODE_VERSION, RUST_VERSION } from "../tools/config/toolchain.ts";
+import { BINARYEN_VERSION, NODE_VERSION, RUST_VERSION } from "../tools/config/toolchain.ts";
 
 export interface ToolchainPins {
   node: string;
   rust: string;
   wasmBindgen: string;
+  binaryen: string;
   pnpm: string;
   electron: string;
 }
@@ -100,7 +101,14 @@ async function resolvePins(projectRoot: string, pkg: PackageJsonShape): Promise<
       `devDependencies.electron must be an exact version, got: ${electron ?? "(missing)"}`
     );
   }
-  return { node: NODE_VERSION, rust: RUST_VERSION, wasmBindgen, pnpm, electron };
+  return {
+    node: NODE_VERSION,
+    rust: RUST_VERSION,
+    wasmBindgen,
+    binaryen: BINARYEN_VERSION,
+    pnpm,
+    electron,
+  };
 }
 
 function packageMeta(pkg: PackageJsonShape): PackageMeta {

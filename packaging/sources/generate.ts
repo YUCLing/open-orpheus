@@ -249,6 +249,41 @@ async function wasmSources(job: Job): Promise<PlannedSource[]> {
   return sources;
 }
 
+/**
+ * The Binaryen release providing `wasm-opt`.
+ *
+ * Unlike wasm-bindgen this needs no API round-trip: Binaryen's tag and asset
+ * names follow the pin, and a `.sha256` sidecar sits next to each archive.
+ */
+async function binaryenSources(job: Job): Promise<PlannedSource[]> {
+  const version = job.pins.binaryen;
+  const tag = `version_${version}`;
+  const sources: PlannedSource[] = [];
+  for (const arch of packagingConfig.arches) {
+    const file = archTarget(job.pins, arch).files.binaryen;
+    const url = canonical(origins.github, `/WebAssembly/binaryen/releases/download/${tag}/${file}`);
+    const digest = parseSha256Sidecar(
+      await fetchText(`${url}.sha256`, {
+        what: `binaryen ${version} ${file} checksum`,
+        hint: proxyHint("github.com"),
+      }),
+      `${file}.sha256`
+    );
+    sources.push(
+      withId({
+        kind: "file",
+        tool: "wasm",
+        origins: [`binaryen ${version}`],
+        url,
+        filename: file,
+        onlyArches: [arch],
+        declaredDigests: [{ algorithm: "sha256", value: digest }],
+      })
+    );
+  }
+  return sources;
+}
+
 async function pnpmSources(job: Job): Promise<PlannedSource[]> {
   const version = job.pins.pnpm;
   // package.json's packageManager field is the integrity authority for the
@@ -341,7 +376,11 @@ export async function generateSources(job: Job): Promise<PlannedSource[]> {
   const sources: PlannedSource[] = [];
   if (axes.has("node")) sources.push(...(await nodeSources(job)));
   if (axes.has("rust")) sources.push(...(await rustSources(job)));
-  if (axes.has("wasm")) sources.push(...(await wasmSources(job)));
+  if (axes.has("wasm")) {
+    // The wasm tool axis is two archives: wasm-bindgen and the Binaryen
+    // release that provides wasm-opt.
+    sources.push(...(await wasmSources(job)), ...(await binaryenSources(job)));
+  }
   if (axes.has("pnpm")) sources.push(...(await pnpmSources(job)));
   if (job.mode === "source") {
     // A Flathub manifest gets the same archive from flatpak-node-generator.
