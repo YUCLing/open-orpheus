@@ -60,7 +60,7 @@ async function stageVendor(job: Job, source: string): Promise<void> {
   // The store feeds the offline install, which follows the pnpm source: a
   // system or network pnpm installs from the registry and never reads it.
   if (toolchainPlan(job)?.pnpm.name === "vendor") {
-    await fetchPnpmStore(job.projectRoot, join(vendorDir, "pnpm-store"), cacheDir);
+    await fetchPnpmStore(job.projectRoot, join(vendorDir, "pnpm-store"), cacheDir, job.arches);
   }
   // Rust dependencies (including the git-pinned ones) must be on disk too.
   await vendorCargo(job.projectRoot, source, cacheDir);
