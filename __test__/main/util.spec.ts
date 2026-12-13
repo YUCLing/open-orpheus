@@ -22,7 +22,7 @@ import {
 } from "../../src/main/util/fs";
 import { isMusicFile } from "../../src/main/util/musicFile";
 import { selectBestMusicPic } from "../../src/main/util/musicPicture";
-import { normalizePath, sanitizeRelativePath } from "../../src/main/util/path";
+import { assetFilePath, normalizePath, sanitizeRelativePath } from "../../src/main/util/path";
 import { isAppUrl } from "../../src/main/util/url";
 import { getWindowScaleFactor, getWindowSizeStatus } from "../../src/main/util/window";
 
@@ -63,6 +63,26 @@ describe.runIf(onPosix)("sanitizeRelativePath", () => {
 
   it("rejects siblings sharing the base prefix", () => {
     expect(sanitizeRelativePath("/base", "../base-evil/x")).toBe(false);
+  });
+});
+
+describe.runIf(onPosix)("assetFilePath", () => {
+  const baseDir = "/app/.vite/build";
+
+  it("uses the path behind a file URL", () => {
+    expect(assetFilePath("file:///app/.vite/build/icon_256.png", baseDir)).toBe(
+      "/app/.vite/build/icon_256.png"
+    );
+  });
+
+  it("resolves a root-relative URL next to the bundle", () => {
+    expect(assetFilePath("/assets/icon_256.png", baseDir)).toBe(
+      "/app/.vite/build/assets/icon_256.png"
+    );
+  });
+
+  it("resolves a relative path against the bundle directory", () => {
+    expect(assetFilePath("icon_256.png", baseDir)).toBe("/app/.vite/build/icon_256.png");
   });
 });
 
