@@ -43,10 +43,12 @@ export declare function configureWindowSession(sessionId: string, reason?: Windo
 /**
  * Attach the managed window id to a title, the way the proxy expects it.
  *
- * The window id rides in front of the real title, separated from it by
- * invisible characters, so the proxy can name the window on the wire while the
- * compositor is shown only the title. `ManagedWindow` writes titles through
- * this and nothing else writes them at all.
+ * The id is encoded as zero-width characters in front of the real title, one
+ * bit per character. Nothing that renders a title paints them, whether that is
+ * a compositor's server-side decoration or Chromium's own frame, so the id is
+ * invisible everywhere while the proxy can still decode it and forward only the
+ * title. `ManagedWindow` writes titles through this and nothing else writes
+ * them at all.
  */
 export declare function decorateWindowTitle(id: string, title: string): string
 

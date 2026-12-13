@@ -439,13 +439,13 @@ mod tests {
     #[test]
     fn a_decorated_title_splits_into_its_id_and_the_real_title() {
         let decorated = decorate_title("17", "Now Playing");
-        assert_eq!(parse_custom_title(&decorated), Some(("17", "Now Playing")));
+        assert_eq!(parse_custom_title(&decorated), Some(("17".to_string(), "Now Playing")));
     }
 
     #[test]
     fn a_title_that_is_only_an_id_has_an_empty_real_title() {
         let decorated = decorate_title("17", "");
-        assert_eq!(parse_custom_title(&decorated), Some(("17", "")));
+        assert_eq!(parse_custom_title(&decorated), Some(("17".to_string(), "")));
     }
 
     #[test]
@@ -456,6 +456,44 @@ mod tests {
         // A prefix without an id is not a decoration either.
         assert_eq!(parse_custom_title("\u{200B}\u{200C}"), None);
         assert_eq!(parse_custom_title("\u{200B}\u{200C}17"), None);
+    }
+
+    #[test]
+    fn the_id_is_carried_in_zero_width_characters() {
+        let decorated = decorate_title("4711", "Now Playing");
+        let visible: String = decorated
+            .chars()
+            .filter(|c| !('\u{200B}'..='\u{200D}').contains(c))
+            .collect();
+        assert_eq!(visible, "Now Playing", "a renderer only ever sees the title");
+        assert_eq!(
+            decorated.chars().filter(|c| ('\u{200B}'..='\u{200D}').contains(c)).count(),
+            "4711".len() * 8 + 3,
+            "one zero-width character per bit, plus the sentinel and the terminator"
+        );
+    }
+
+    #[test]
+    fn a_non_ascii_id_round_trips() {
+        let decorated = decorate_title("窗口-7", "Real Title");
+        assert_eq!(parse_custom_title(&decorated), Some(("窗口-7".to_string(), "Real Title")));
+    }
+
+    #[test]
+    fn a_cut_short_run_is_not_a_decoration() {
+        // Eight bits make one byte; seven must not decode.
+        assert_eq!(
+            parse_custom_title("\u{200B}\u{200C}\u{200B}\u{200B}\u{200B}\u{200B}\u{200B}\u{200B}\u{200B}\u{200D}x"),
+            None
+        );
+    }
+
+    #[test]
+    fn a_run_with_a_foreign_symbol_is_not_a_decoration() {
+        assert_eq!(
+            parse_custom_title("\u{200B}\u{200C}\u{200B}\u{2060}\u{200D}x"),
+            None
+        );
     }
 }
 // endregion

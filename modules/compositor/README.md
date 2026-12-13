@@ -12,12 +12,17 @@ On Wayland the proxy sits on the client's display connection and speaks for a
 window the client believes is an `xdg_toplevel`. Four facts explain nearly
 everything it does:
 
-- **The id rides in the title.** The application writes
-  `prefix + managed id + separator + real title`; the proxy takes the id and
-  forwards only the real title. `xdg_toplevel.set_title` is the only
-  client-controlled string that arrives after `xdg_surface.get_toplevel`, and a
-  compositor requires a role object before a title can be set — so the id cannot
-  be learned any earlier.
+- **The id rides in the title, invisibly.** The application writes the managed
+  id as a run of zero-width characters in front of the real title; the proxy
+  decodes the id and forwards only the real title. `xdg_toplevel.set_title` is
+  the only client-controlled string that arrives after
+  `xdg_surface.get_toplevel`, and a compositor requires a role object before a
+  title can be set — so the id cannot be learned any earlier. The id is encoded
+  one bit per character (`U+200B` for 0, `U+200C` for 1, `U+200D` ending the
+  run), which keeps it out of every renderer: a compositor with
+  `xdg-decoration` draws the rewritten title, and Chromium, which draws its own
+  frame when the compositor offers none, paints the local title — both show only
+  the real title.
 - **A surface's role is permanent.** A compositor assigns a `wl_surface` its
   role once and never releases it while the surface lives. The proxy therefore
   decides the role exactly once per surface and re-applies it to every later role
@@ -173,8 +178,8 @@ its title, and the proxy cannot name the window before that title, so:
 - The surface's **first** `xdg_surface.get_toplevel` opens a transaction, and the
   requests that belong to the role being built — those addressed to the new
   toplevel or its `xdg_surface`, its surface `commit`, its decoration and icon
-  requests — are held. The decorated title
-  (`prefix + managed id + separator + real title`) names the window; its policy
+  requests — are held. The decorated title (the zero-width id run followed by
+  the real title) names the window; its policy
   is read, the role is decided, and the held requests are replayed through the
   normal dispatch, in order — where a converted window's shadow handlers take
   over. The transaction also ends as an ordinary toplevel when the role object

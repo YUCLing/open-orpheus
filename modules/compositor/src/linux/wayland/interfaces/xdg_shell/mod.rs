@@ -32,24 +32,87 @@ pub(crate) const EVT_POPUP_DONE: u16 = 1;
 pub(crate) const EVT_TOPLEVEL_CONFIGURE: u16 = 0;
 pub(crate) const EVT_TOPLEVEL_CLOSE: u16 = 1;
 
-// U+200B (Zero Width Space) and U+200C (Zero Width Non-Joiner)
+// The id is written in zero-width format characters, one per bit, so the title
+// Chromium paints itself is the real title: a client-side frame draws whatever
+// local title it was given, and a compositor that implements xdg-decoration
+// draws the rewritten one. Neither may show the id.
+//
+// U+200B (Zero Width Space) and U+200C (Zero Width Non-Joiner) are the two bit
+// letters; U+200D (Zero Width Joiner) ends the run, so the real title can be
+// anything. All three are Unicode `Cf` characters: Pango gives them no glyph
+// and no advance, which is what keeps the run invisible.
 pub(crate) const CUSTOM_ID_PREFIX: &str = "\u{200B}\u{200C}";
-// U+200D (Zero Width Joiner) closes the id, so the real title can be anything.
-pub(crate) const CUSTOM_ID_SEPARATOR: char = '\u{200D}';
+const ID_BIT_ZERO: char = '\u{200B}';
+const ID_BIT_ONE: char = '\u{200C}';
+const ID_END: char = '\u{200D}';
+
+/// The most bytes of id a decoration may carry.
+///
+/// Ids are small (`"4711"`, `"layer-window-99"`); the cap only keeps a title
+/// that merely starts like a decoration from decoding an unbounded string.
+const MAX_ID_BYTES: usize = 64;
 
 /// Decorate a title with the managed window id the native layer keys on.
+///
+/// The id is encoded into zero-width characters, so a renderer that draws the
+/// title shows only `title`.
 pub(crate) fn decorate_title(id: &str, title: &str) -> String {
-    format!("{CUSTOM_ID_PREFIX}{id}{CUSTOM_ID_SEPARATOR}{title}")
+    let mut out = String::with_capacity(
+        CUSTOM_ID_PREFIX.len() + id.len() * 8 * ID_BIT_ZERO.len_utf8() + ID_END.len_utf8() + title.len(),
+    );
+    out.push_str(CUSTOM_ID_PREFIX);
+    for byte in id.as_bytes() {
+        for shift in (0..8).rev() {
+            out.push(if (byte >> shift) & 1 == 0 { ID_BIT_ZERO } else { ID_BIT_ONE });
+        }
+    }
+    out.push(ID_END);
+    out.push_str(title);
+    out
 }
 
 /// Split a decorated title into its managed window id and the real title.
-pub(crate) fn parse_custom_title(title: &str) -> Option<(&str, &str)> {
+///
+/// A title that was not decorated by this module, or whose run is malformed,
+/// is left alone: the proxy must never claim a title it cannot name.
+pub(crate) fn parse_custom_title(title: &str) -> Option<(String, &str)> {
     let rest = title.strip_prefix(CUSTOM_ID_PREFIX)?;
-    let (id, real_title) = rest.split_once(CUSTOM_ID_SEPARATOR)?;
+    let end = rest.find(ID_END)?;
+    let encoded = &rest[..end];
+    if encoded.is_empty() {
+        return None;
+    }
+
+    let mut bytes = Vec::with_capacity(encoded.len() / 8);
+    let mut current = 0_u8;
+    let mut filled = 0;
+    for symbol in encoded.chars() {
+        current = (current << 1)
+            | match symbol {
+                ID_BIT_ZERO => 0,
+                ID_BIT_ONE => 1,
+                _ => return None,
+            };
+        filled += 1;
+        if filled == 8 {
+            bytes.push(current);
+            if bytes.len() > MAX_ID_BYTES {
+                return None;
+            }
+            current = 0;
+            filled = 0;
+        }
+    }
+    // A trailing partial byte means the run was cut short.
+    if filled != 0 {
+        return None;
+    }
+
+    let id = String::from_utf8(bytes).ok()?;
     if id.is_empty() {
         return None;
     }
-    Some((id, real_title))
+    Some((id, &rest[end + ID_END.len_utf8()..]))
 }
 
 // endregion
