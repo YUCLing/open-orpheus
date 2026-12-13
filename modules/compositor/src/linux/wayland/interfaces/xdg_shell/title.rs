@@ -1,9 +1,10 @@
 //! `set_title` interception.
 //!
-//! The application never writes a bare title: `ManagedWindow` decorates it as
-//! `prefix + managed window id + separator + real title`. The id is the native
-//! layer's name for the window and stays attached to the surface for as long as
-//! the surface lives; the real title is the only part the compositor ever sees.
+//! The application never writes a bare title: `ManagedWindow` decorates it with
+//! the managed window id encoded as zero-width characters, followed by the real
+//! title. The id is the native layer's name for the window and stays attached to
+//! the surface for as long as the surface lives; the real title is the only part
+//! the compositor ever sees, and the only part any renderer can paint.
 
 use std::os::fd::RawFd;
 
@@ -53,15 +54,15 @@ pub(crate) fn on_set_title(
     if let Some(wl_surf) = conn.toplevel_wl_surface(msg.object_id) {
         // The surface keeps the name for as long as it lives: a destroy in
         // between must not leave a window that cannot be reported by name.
-        crate::linux::wayland::interfaces::core::surfaces(conn).surface_ids.insert(wl_surf, managed_id.to_string());
+        crate::linux::wayland::interfaces::core::surfaces(conn).surface_ids.insert(wl_surf, managed_id.clone());
         if let Some(fd) = fd {
-            crate::linux::wayland::state::arm_window_cursor_watchers(fd, wl_surf, managed_id);
+            crate::linux::wayland::state::arm_window_cursor_watchers(fd, wl_surf, &managed_id);
         }
         // The id now names this surface, so the window's recorded region has to
         // reach it. It is emitted before this surface's next commit — a
         // `set_input_region` only takes effect at a commit — and re-marking it
         // is what gives a re-created surface the region again.
-        inject::mark_region_pending(managed_id);
+        inject::mark_region_pending(&managed_id);
     }
 
     // A decorated title is the first point where both the real toplevel and
@@ -74,7 +75,7 @@ pub(crate) fn on_set_title(
             fd,
             conn,
             msg.object_id,
-            managed_id,
+            &managed_id,
         ));
     }
     Action::Replace(replacement)
@@ -180,7 +181,7 @@ mod tests {
     #[test]
     fn the_decoration_round_trips_through_parse_and_rewrite() {
         let decorated = decorate_title("4711", "Real Title");
-        assert_eq!(parse_custom_title(&decorated), Some(("4711", "Real Title")));
+        assert_eq!(parse_custom_title(&decorated), Some(("4711".to_string(), "Real Title")));
         let rewritten = set_title(9, "Real Title");
         assert_eq!(&rewritten[12..12 + "Real Title".len()], b"Real Title");
     }

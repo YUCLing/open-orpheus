@@ -317,7 +317,7 @@ fn continue_role(fd: RawFd, conn: &mut WaylandConn, msg: &WlMessage, fx: &mut Ef
         && msg.opcode == REQ_SET_TITLE
         && let Some((id, _)) = msg.str_text(8).and_then(parse_custom_title)
     {
-        pending.marker = Some(id.to_string());
+        pending.marker = Some(id);
     }
 
     let is_commit = msg.object_id == pending.wl_surface
