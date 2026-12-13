@@ -1,10 +1,10 @@
 import os from "node:os";
-import { resolve } from "node:path";
 
 import { app, Menu, MenuItemConstructorOptions, nativeImage, NativeImage, Tray } from "electron";
 
 import { mainWindow } from "./window";
 import { sendIfAlive } from "./util/send";
+import { assetFilePath } from "./util/path";
 import { registerShutdownTask } from "./lifecycle";
 import { SETTINGS } from "@shared/settings";
 import { kv as settings } from "./settings";
@@ -14,7 +14,7 @@ import iconFilename from "../../assets/icon_256.png?no-inline";
 
 let quitRequested = false;
 
-const defaultIconPath = resolve(import.meta.dirname, `.${iconFilename}`);
+const defaultIconPath = assetFilePath(iconFilename, import.meta.dirname);
 const defaultMenuItems: MenuItemConstructorOptions[] = [
   {
     label: "管理 Open Orpheus",
@@ -45,6 +45,11 @@ let icon: NativeImage | null = null;
 let tooltip: string | null = null;
 
 const defaultIcon = createIconForDarwin(nativeImage.createFromPath(defaultIconPath));
+if (defaultIcon.isEmpty()) {
+  // An empty tray image is accepted silently by Electron and by the tray host,
+  // so a wrong path only shows up as a missing icon in the panel.
+  LOGGER.error({ defaultIconPath }, "Default tray icon could not be loaded");
+}
 
 const trayIcon = new Tray(defaultIcon);
 
