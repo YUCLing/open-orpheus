@@ -17,15 +17,17 @@ pnpm packaging flathub
 `--toolchain` names a preset that sets all four tools; a `--node/--rust/--wasm/
 --pnpm` flag overrides one of them (the offline install follows the pnpm
 source, and vendored tools still need the vendor tree). Flathub's module is
-such a mix: Node from the SDK, Rust, pnpm and wasm-bindgen from the manifest,
-and the pinned Electron runtime, which no package store carries.
+such a mix: Node from the SDK, Rust, pnpm, wasm-bindgen and Binaryen from the
+manifest, and the pinned Electron runtime, which no package store carries.
 
 `release` builds all four formats for the host architecture unless `--arch`
 names one (packaging never cross-builds, so a different one is rejected), and
 all four formats unless `--format` is given. `source` defaults to `--toolchain vendor`, which embeds both `amd64` and
 `arm64` toolchains and produces an offline source package. `network` and
 `system` are explicit alternatives; `deb-src + network` is not usable on
-Launchpad.
+Launchpad. `network` installs wasm-bindgen from crates.io but takes `wasm-opt`
+from the distribution's `binaryen` package, because Binaryen's release archives
+are per-architecture and a source package is built once per architecture.
 
 ## Workdirs
 

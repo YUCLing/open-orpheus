@@ -68,6 +68,7 @@ const TOOL_VARIABLE: Record<ToolFile, string> = {
   rust: '"$RUST_FILE"',
   rustStd: '"$RUST_STD"',
   wasm: '"$WASM_FILE"',
+  binaryen: '"$BINARYEN_FILE"',
   pnpmWrapper: '"./$PNPM_WRAPPER"',
   pnpmNative: '"$PNPM_NATIVE"',
 };

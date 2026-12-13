@@ -108,8 +108,9 @@ export function planFor(job: Job): Phase[] {
 
   const flathub = job.mode === "flathub";
   // Flathub is the one mix: the SDK supplies Node, and the manifest carries the
-  // pinned Rust, pnpm and wasm-bindgen archives. The Node SDK extension cannot
-  // stand in for wasm-bindgen, which the audio-effect module invokes by name.
+  // pinned Rust, pnpm, wasm-bindgen and Binaryen archives. The Node SDK
+  // extension cannot stand in for the wasm toolchain, whose two binaries the
+  // audio-effect module invokes by name.
   const base: ToolchainPlan = flathub
     ? { ...uniform(vendorTool), node: systemTool }
     : uniform(SOURCES[job.toolchain ?? "vendor"]);

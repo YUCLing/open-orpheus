@@ -25,6 +25,6 @@ export const spatialenhancer_set_presence: (a: number, b: number) => void;
 export const spatialenhancer_set_sshaper: (a: number, b: number, c: number) => void;
 export const spatialenhancer_set_stereoizer: (a: number, b: number) => void;
 export const __wbindgen_externrefs: WebAssembly.Table;
-export const __wbindgen_export: (a: number, b: number) => number;
-export const __wbindgen_export2: (a: number, b: number, c: number) => void;
+export const __wbindgen_malloc: (a: number, b: number) => number;
+export const __wbindgen_free: (a: number, b: number, c: number) => void;
 export const __wbindgen_start: () => void;

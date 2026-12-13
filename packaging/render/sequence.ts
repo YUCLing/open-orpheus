@@ -29,7 +29,7 @@ export const STAGE = "packaging/stage";
 
 /** Where the vendored toolchain puts what it installs. */
 const VENDOR_PATH =
-  "$PWD/.toolchain/.bin:$PWD/.toolchain/.node/bin:$PWD/.toolchain/.npm-prefix/bin:$PWD/.toolchain/.rust/bin:$PATH";
+  "$PWD/.toolchain/.bin:$PWD/.toolchain/.binaryen/bin:$PWD/.toolchain/.node/bin:$PWD/.toolchain/.npm-prefix/bin:$PWD/.toolchain/.rust/bin:$PATH";
 const AXES: ToolAxis[] = ["node", "rust", "wasm", "pnpm"];
 
 /**

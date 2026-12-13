@@ -24,3 +24,11 @@ freetype-sys = { git = "https://github.com/open-orpheus/freetype-sys.git", rev =
 [profile.release]
 lto = true
 strip = "symbols"
+
+# wasm-bindgen reads the `target_features` custom section to decide which Wasm
+# features the module uses; `strip = "symbols"` removes it and makes
+# wasm-bindgen warn and fall back to guessing. Keep this crate unstripped and
+# strip/optimize its wasm-bindgen output instead (the module build runs
+# `wasm-opt`).
+[profile.release.package.audio-effect]
+strip = false

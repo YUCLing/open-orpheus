@@ -17,7 +17,7 @@ export const vendorTool: ToolSource = {
       case "rust":
         return [`${TOOLCHAIN}/.rust/bin`];
       case "wasm":
-        return [`${TOOLCHAIN}/.bin`];
+        return [`${TOOLCHAIN}/.bin`, `${TOOLCHAIN}/.binaryen/bin`];
       case "pnpm":
         return [`${TOOLCHAIN}/.npm-prefix/bin`];
     }
@@ -102,6 +102,20 @@ export const vendorTool: ToolSource = {
             op: "move",
             from: { kind: "path", path: `${TOOLCHAIN}/wasm-bindgen` },
             to: `${TOOLCHAIN}/.bin/`,
+          },
+          // Binaryen ships every tool under `binaryen-<version>/`, with the
+          // Linux and Windows binaries static and the macOS one linked against
+          // `../lib` via `@loader_path`, so the whole directory has to travel.
+          {
+            op: "untar",
+            file: { kind: "tool", tool: "binaryen" },
+            into: TOOLCHAIN,
+            "no-same-owner": true,
+          },
+          {
+            op: "move",
+            from: { kind: "path", path: `${TOOLCHAIN}/binaryen-version_*` },
+            to: `${TOOLCHAIN}/.binaryen`,
           },
         ];
       case "pnpm":

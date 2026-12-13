@@ -12,13 +12,13 @@ const SYSTEM_DEPENDS: Record<"deb" | "rpm", Record<ToolAxis, string[]>> = {
   deb: {
     node: ["nodejs"],
     rust: ["cargo", "rustc"],
-    wasm: ["wasm-bindgen"],
+    wasm: ["wasm-bindgen", "binaryen"],
     pnpm: [],
   },
   rpm: {
     node: ["nodejs"],
     rust: ["cargo", "rust"],
-    wasm: [],
+    wasm: ["binaryen"],
     pnpm: ["pnpm"],
   },
 };
@@ -37,7 +37,10 @@ export const systemTool: ToolSource = {
           { op: "require-tool", command: "rustc" },
         ];
       case "wasm":
-        return [{ op: "require-tool", command: "wasm-bindgen" }];
+        return [
+          { op: "require-tool", command: "wasm-bindgen" },
+          { op: "require-tool", command: "wasm-opt" },
+        ];
       case "pnpm":
         return [{ op: "require-tool", command: "pnpm" }];
     }

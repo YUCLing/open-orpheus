@@ -46,6 +46,7 @@ export interface ToolchainFiles {
   node: string;
   rust: string;
   wasm: string;
+  binaryen: string;
   pnpmWrapper: string;
   pnpmNative: string;
   rustStd: string;
@@ -56,6 +57,7 @@ export interface Pins {
   node: string;
   rust: string;
   wasmBindgen: string;
+  binaryen: string;
   pnpm: string;
 }
 
@@ -65,6 +67,8 @@ export interface ArchTarget {
   nodeArch: "x64" | "arm64";
   rustTriple: string;
   wasmTriple: string;
+  /** Binaryen's Linux asset suffix, e.g. `x86_64` or `aarch64`. */
+  binaryenArch: "x86_64" | "aarch64";
   /** The npm package carrying pnpm's native binary, e.g. `@pnpm/exe.linux-x64`. */
   pnpmPackage: string;
   files: ToolchainFiles;
@@ -80,16 +84,19 @@ export function archTarget(pins: Pins, arch: PackageArch): ArchTarget {
   const nodeArch = toNodeArch(arch);
   const rustTriple = arch === "amd64" ? "x86_64-unknown-linux-gnu" : "aarch64-unknown-linux-gnu";
   const wasmTriple = arch === "amd64" ? "x86_64-unknown-linux-musl" : "aarch64-unknown-linux-musl";
+  const binaryenArch = arch === "amd64" ? "x86_64" : "aarch64";
   return {
     arch,
     nodeArch,
     rustTriple,
     wasmTriple,
+    binaryenArch,
     pnpmPackage: arch === "amd64" ? "@pnpm/exe.linux-x64" : "@pnpm/exe.linux-arm64",
     files: {
       node: `node-v${pins.node}-linux-${nodeArch}.tar.xz`,
       rust: `rust-${pins.rust}-${rustTriple}.tar.xz`,
       wasm: `wasm-bindgen-${pins.wasmBindgen}-${wasmTriple}.tar.gz`,
+      binaryen: `binaryen-version_${pins.binaryen}-${binaryenArch}-linux.tar.gz`,
       pnpmWrapper: `pnpm-${pins.pnpm}.tgz`,
       pnpmNative: `pnpm-exe-${toLinuxArch(arch)}.tgz`,
       rustStd: `rust-std-${pins.rust}-wasm32-unknown-unknown.tar.xz`,
@@ -116,6 +123,7 @@ export function archEnv(target: ArchTarget): Record<string, string> {
     RUST_FILE: target.files.rust,
     RUST_STD: target.files.rustStd,
     WASM_FILE: target.files.wasm,
+    BINARYEN_FILE: target.files.binaryen,
     PNPM_WRAPPER: target.files.pnpmWrapper,
     PNPM_NATIVE: target.files.pnpmNative,
     PNPM_NATIVE_DIR: target.pnpmPackage,

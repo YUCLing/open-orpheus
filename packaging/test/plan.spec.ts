@@ -146,11 +146,23 @@ describe("packaging model and plan", () => {
   });
 
   it("derives matching toolchain filenames for both architectures", () => {
-    const pins = { node: "24.22.0", rust: "1.100.1", wasmBindgen: "0.2.130", pnpm: "12.23.0" };
+    const pins = {
+      node: "24.22.0",
+      rust: "1.100.1",
+      wasmBindgen: "0.2.130",
+      binaryen: "134.a",
+      pnpm: "12.23.0",
+    };
     expect(toolchainFiles(pins, "amd64").rust).toContain("x86_64-unknown-linux-gnu");
     expect(toolchainFiles(pins, "arm64").rust).toContain("aarch64-unknown-linux-gnu");
     expect(toolchainFiles(pins, "amd64").pnpmNative).toBe("pnpm-exe-x86_64.tgz");
     expect(toolchainFiles(pins, "arm64").pnpmNative).toBe("pnpm-exe-aarch64.tgz");
+    expect(toolchainFiles(pins, "amd64").binaryen).toBe(
+      "binaryen-version_134.a-x86_64-linux.tar.gz"
+    );
+    expect(toolchainFiles(pins, "arm64").binaryen).toBe(
+      "binaryen-version_134.a-aarch64-linux.tar.gz"
+    );
   });
 
   it("overrides one tool of a preset", async () => {

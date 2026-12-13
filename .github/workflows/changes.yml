@@ -58,6 +58,7 @@ jobs:
           filters: |
             node:
               - ".github/actions/toolchain/**"
+              - ".github/actions/binaryen/**"
               - ".github/workflows/changes.yml"
               - ".github/workflows/lint.yml"
               - ".github/workflows/test.yml"
@@ -87,6 +88,7 @@ jobs:
               - "patches/**"
             rust:
               - ".github/actions/toolchain/**"
+              - ".github/actions/binaryen/**"
               - ".github/workflows/changes.yml"
               - ".github/workflows/lint.yml"
               - ".github/workflows/test.yml"
@@ -115,6 +117,7 @@ jobs:
               - "pnpm-workspace.yaml"
             build:
               - ".github/actions/toolchain/**"
+              - ".github/actions/binaryen/**"
               - ".github/workflows/changes.yml"
               - ".github/workflows/ci.yml"
               - ".github/workflows/build.yml"

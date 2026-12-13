@@ -15,6 +15,17 @@
 export const RUST_VERSION = "1.100.1";
 
 /**
+ * Binaryen release providing `wasm-opt`, which `audio-effect` runs after
+ * `wasm-bindgen`.
+ *
+ * `wasm-opt` is not a Rust crate, so nothing in the project pins it on its own:
+ * the packagers vendor this release as a per-architecture archive and CI
+ * installs the matching build for each runner. Binaryen tags releases as
+ * `version_<version>`, so the suffix (`134.a`) is part of the pin.
+ */
+export const BINARYEN_VERSION = "134.a";
+
+/**
  * Node.js version embedded in deb-src/SRPM vendor trees.
  *
  * The Flatpak build uses the SDK's node24 extension, which Launchpad/Copr

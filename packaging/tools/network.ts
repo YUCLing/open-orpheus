@@ -4,8 +4,13 @@ import type { ToolAxis, ToolContext, ToolSource } from "./source.ts";
 /** Fetch the pinned toolchain from upstream; the build needs the network. */
 export const networkTool: ToolSource = {
   name: "network",
-  buildDepends: (format: "deb" | "rpm") =>
-    format === "deb" ? ["curl", "git", "tar"] : ["git", "curl"],
+  // `binaryen` is the one wasm tool a source package cannot install from
+  // upstream at build time: its release archives are per-architecture, and the
+  // deb/rpm build runs once per architecture. The distribution supplies it.
+  buildDepends: (format: "deb" | "rpm", axis: ToolAxis) => {
+    const base = format === "deb" ? ["curl", "git", "tar"] : ["git", "curl"];
+    return axis === "wasm" ? [...base, "binaryen"] : base;
+  },
   install: ({ job }: ToolContext, axis: ToolAxis): Step[] => {
     switch (axis) {
       case "node":
@@ -40,6 +45,12 @@ export const networkTool: ToolSource = {
       case "wasm":
         return [
           { op: "run", argv: ["cargo", "install", `wasm-bindgen-cli@${job.pins.wasmBindgen}`] },
+          // Binaryen has no Rust distribution to `cargo install`, and its
+          // release archives are per-architecture, so a source package built
+          // for two architectures cannot bake one URL in. The distribution's
+          // `binaryen` package is already architecture-correct; it is declared
+          // as a build dependency, and this step reports it when missing.
+          { op: "require-tool", command: "wasm-opt" },
         ];
       case "pnpm":
         return [
