@@ -66,6 +66,23 @@
   </screenshots>
 
   <releases>
+    <release version="0.22.2" date="2026-12-13">
+      <url type="details">https://github.com/YUCLing/open-orpheus/releases/tag/v0.22.2</url>
+      <description>
+        <ul>
+          <li>Fixed a crash related to session management on GNOME.</li>
+          <li xml:lang="zh-CN">修复 GNOME 下会话管理导致的崩溃。</li>
+          <li>Fixed the initial tray icon not being displayed.</li>
+          <li xml:lang="zh-CN">修复初始托盘图标不显示的问题。</li>
+          <li>Fixed the window ID being visible on the GNOME title bar.</li>
+          <li xml:lang="zh-CN">修复窗口 ID 在 GNOME 标题栏上可见的问题。</li>
+          <li>Optimized the WASM library.</li>
+          <li xml:lang="zh-CN">优化 WASM 库。</li>
+          <li>Updated Electron.</li>
+          <li xml:lang="zh-CN">更新 Electron。</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.22.1" date="2026-12-11">
       <url type="details">https://github.com/YUCLing/open-orpheus/releases/tag/v0.22.1</url>
       <description>
