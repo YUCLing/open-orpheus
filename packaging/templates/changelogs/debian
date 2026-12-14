@@ -1,3 +1,12 @@
+open-orpheus (0.22.3-1) unstable; urgency=medium
+
+  * Fixed incorrect file permissions in the RPM build files.
+  * Fixed the customer service page failing to load.
+  * Fixed the music desktop being unresponsive to interaction.
+  * Fixed navigation not working in some small window layouts.
+
+ -- YUCLing <luotianyi@luotianyi.me>  Mon, 14 Dec 2026 00:00:00 +0000
+
 open-orpheus (0.22.2-1) unstable; urgency=medium
 
   * Fixed a crash related to session management on GNOME.

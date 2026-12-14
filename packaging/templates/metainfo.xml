@@ -81,6 +81,21 @@
   </screenshots>
 
   <releases>
+    <release version="0.22.3" date="2026-12-14">
+      <url type="details">https://github.com/YUCLing/open-orpheus/releases/tag/v0.22.3</url>
+      <description>
+        <ul>
+          <li>Fixed incorrect file permissions in the RPM build files.</li>
+          <li xml:lang="zh-CN">修复 RPM 构建文件权限错误。</li>
+          <li>Fixed the customer service page failing to load.</li>
+          <li xml:lang="zh-CN">修复客服页面加载失败。</li>
+          <li>Fixed the music desktop being unresponsive to interaction.</li>
+          <li xml:lang="zh-CN">修复音乐桌面无法互动。</li>
+          <li>Fixed navigation not working in some small window layouts.</li>
+          <li xml:lang="zh-CN">修复部分小窗口导航失效。</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.22.2" date="2026-12-13">
       <url type="details">https://github.com/YUCLing/open-orpheus/releases/tag/v0.22.2</url>
       <description>

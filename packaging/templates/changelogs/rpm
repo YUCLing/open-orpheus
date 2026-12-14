@@ -1,3 +1,9 @@
+* Mon Dec 14 2026 YUCLing <luotianyi@luotianyi.me> - 0.22.3-1
+- Fixed incorrect file permissions in the RPM build files.
+- Fixed the customer service page failing to load.
+- Fixed the music desktop being unresponsive to interaction.
+- Fixed navigation not working in some small window layouts.
+
 * Sun Dec 13 2026 YUCLing <luotianyi@luotianyi.me> - 0.22.2-1
 - Fixed a crash related to session management on GNOME.
 - Fixed the initial tray icon not being displayed.
