@@ -1,6 +1,16 @@
 import { createHash } from "node:crypto";
 import { execFile as execFileCb } from "node:child_process";
-import { mkdir, mkdtemp, readdir, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import {
+  chmod,
+  mkdir,
+  mkdtemp,
+  readdir,
+  readFile,
+  rm,
+  stat,
+  utimes,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
@@ -73,6 +83,37 @@ describe("build sequence", () => {
     expect(sequence).not.toContain("pnpm install");
     expect(sequence).not.toContain("rustup");
     expect(sequence).not.toContain("curl");
+  });
+
+  it("repairs the 0700 app directory the release build starts from", async () => {
+    const root = await mkdtemp(join(tmpdir(), "oo-release-"));
+    const app = join(root, "prebuilt", "app");
+    try {
+      // The packaged app root is 0700; its contents are not.
+      await mkdir(join(app, "resources"), { recursive: true });
+      await writeFile(join(app, "open-orpheus"), "#!/bin/sh\n", { mode: 0o755 });
+      await writeFile(join(app, "chrome-sandbox"), "", { mode: 0o755 });
+      await chmod(join(app, "chrome-sandbox"), 0o4755);
+      await chmod(app, 0o700);
+      await mkdir(join(root, "prebuilt", "scaffold", "usr", "share"), { recursive: true });
+
+      const job = await resolveJob({
+        format: "deb",
+        intent: "binary",
+        mode: "release",
+        arch: toPackageArch(undefined),
+        prebuilt: app,
+      });
+      await execFile("sh", ["-c", buildSequence(job, planFor(job)).join("\n")], { cwd: root });
+
+      const staged = join(root, "packaging", "stage", "usr", "lib", "open-orpheus");
+      expect((await stat(staged)).mode & 0o777).toBe(0o755);
+      // Directory-only: a recursive chmod here would strip the sandbox's setuid bit.
+      expect((await stat(join(staged, "chrome-sandbox"))).mode & 0o7777).toBe(0o4755);
+      expect((await stat(join(staged, "open-orpheus"))).mode & 0o777).toBe(0o755);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("keeps every vendored tool on PATH when pnpm comes from the host", async () => {
@@ -249,6 +290,10 @@ describe("format splicing", () => {
     // Without this field flatpak-builder exports `master`, and the bundle step
     // then fails with "Refspec 'app/…/x86_64/stable' not found".
     expect(manifest.branch).toBe("stable");
+
+    const module = (manifest.modules as Array<{ "build-commands": string[] }>)[0]!;
+    // A bundle installs the app tree as-is; see `appSteps`.
+    expect(module["build-commands"]).toContain("chmod 0755 /app/lib/open-orpheus");
     expect(FLATPAK_BRANCH).toBe(manifest.branch);
     expect(flatpakBundleName("io.github.yucling.open-orpheus", "amd64")).toBe(
       "io.github.yucling.open-orpheus_stable_x86_64.flatpak"

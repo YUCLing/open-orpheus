@@ -74,6 +74,9 @@ export async function renderRpmSpec(job: Job): Promise<string> {
     "%install",
     "mkdir -p %{buildroot}",
     `cp -a ${STAGE}/usr/. %{buildroot}/usr/`,
+    // No dh_fixperms here, so a 0700 dir in the stage would reach the payload.
+    // Directories only: a broader chmod clears the setuid bit set below.
+    "find %{buildroot} -type d -exec chmod 0755 {} +",
     "chmod 4755 %{buildroot}/usr/lib/%{name}/chrome-sandbox",
     "install -Dm0644 LICENSE %{buildroot}%{_licensedir}/%{name}/LICENSE",
     "",
