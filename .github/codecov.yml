@@ -11,6 +11,11 @@ coverage:
         threshold: 0%
         informational: true
 
+# Keep carried-forward flags visible in PR comments.
+comment:
+  layout: "diff, flags, files"
+  show_carryforward_flags: true
+
 # Each language uploads under its own flag, and the coverage jobs are gated on
 # path filters, so a PR touching only one language uploads only one flag. Rust
 # coverage arrives from `test-rust` and from the per-platform `test-native`
