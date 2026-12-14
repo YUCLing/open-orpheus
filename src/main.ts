@@ -1,6 +1,6 @@
 import path from "node:path";
 import os from "node:os";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
 
 import { app, dialog, Menu, protocol, session } from "electron";
@@ -19,31 +19,25 @@ import "./main/error";
 import {
   data as dataDir,
   disableHardwareAccelerationFlag,
-  downloadTemp as downloadTempDir,
-  lastWebpackHash as lastWebpackHashPath,
   streamerTemp as streamerTempDir,
   userdata as userdataDir,
 } from "./main/folders";
 import { prepareDeviceId } from "./main/device";
-import { CORE_VERSION } from "./constants";
-import versions from "../versions.json";
-import packManager, { NO_WEBPACK_ERROR_MESSAGE } from "./main/pack";
-import showPackgeDownloadWindow from "./main/windows/package-download";
-import { mainWindow } from "./main/window";
+import packManager from "./main/pack";
 import "./main/window/bootstrap";
-import { sendIfAlive } from "./main/util/send";
 import registerAsProtocolClient from "./main/protocol";
-import { parseLocalFile, parseWebCommand, raceArgument } from "./main/arguments";
-import { SETTINGS } from "@shared/settings";
 import { toError } from "@shared/util";
-import { installLifecycle, setStartupTask } from "./main/lifecycle";
+import { installLifecycle } from "./main/lifecycle";
 import { checkEnvFlagPresent } from "./main/util/env";
-import { isFileNotFound } from "./main/util/fs";
-import { isNCMUrl } from "./main/util/url";
-import { PackageDownloadReason } from "@shared/types/package-download";
 
 import type WebPack from "./main/packs/WebPack";
-import type { ProxyConfiguration } from "./main/request";
+
+import showPackageDownloadWindowIfNecessary from "@main/startup/package";
+import { setUserAgent, allowDefaultSessionMediaAccess } from "@main/startup/session";
+import setupProxy from "@main/startup/proxy";
+import { cleanupDownloadTemp } from "@main/startup/download";
+import { openFileHandler, openUrlHandler, secondInstanceHandler } from "@main/startup/handler";
+import { onWebContentCreated } from "@main/startup/app";
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -57,7 +51,6 @@ if (!("OPEN_ORPHEUS_IGNORE_SINGLE_INSTANCE" in process.env) && !app.requestSingl
 
 installLifecycle();
 
-// Register privileged schemes
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "orpheus",
@@ -128,25 +121,8 @@ app.on("ready", async () => {
     // Make sure data directory exists
     await mkdir(path.join(dataDir), { recursive: true });
 
-    let userAgent = session.defaultSession.getUserAgent();
-    if (os.platform() !== "win32") {
-      // Force Windows User-Agent
-      userAgent = userAgent.replace(
-        /^(Mozilla\/5\.0 \([^)]*\))/,
-        "Mozilla/5.0 (Windows NT 10.0; WOW64)"
-      );
-    }
-    session.defaultSession.setUserAgent(`${userAgent} NeteaseMusicDesktop/${CORE_VERSION}`);
-    session.defaultSession.setDisplayMediaRequestHandler(async (request, callback) => {
-      if (!request.frame) {
-        callback({});
-        return;
-      }
-      callback({
-        video: request.frame,
-        audio: "loopback",
-      });
-    });
+    setUserAgent();
+    allowDefaultSessionMediaAccess();
 
     const openOrpheusSession = session.fromPartition("open-orpheus");
 
@@ -155,160 +131,13 @@ app.on("ready", async () => {
       m.default(openOrpheusSession.protocol);
     });
 
-    // The versions.commit that we've already installed or offered to the user
-    // through the download window. It prevents re-offering the window on every
-    // launch for the same version (e.g. after the user cancels). `null` means
-    // we've never recorded one yet.
-    let offeredWebPackCommit: string | null = await readFile(lastWebpackHashPath, {
-      encoding: "utf-8",
-    })
-      .then((content) => content.trim() || null)
-      .catch((err) => {
-        if (!isFileNotFound(err)) {
-          logger.warn(
-            { name: "loader", err: toError(err) },
-            "Cannot read last web pack commit hash."
-          );
-        }
-        return null;
-      });
-
-    let shouldRedownload = process.argv.includes("--redownload-package");
-
-    // Make sure the web pack on disk matches versions.commit. Whenever it
-    // doesn't — the version changed, or the pack is missing/corrupt — show
-    // the download window, then reload the freshly downloaded pack.
-    while (true) {
-      let downloadReason: PackageDownloadReason | null = null;
-
-      if (shouldRedownload) {
-        downloadReason = PackageDownloadReason.UserRequested;
-      } else {
-        try {
-          await packManager.loadWebPack();
-          const webPackCommit = await packManager.getPack<WebPack>("web").getCommitHash();
-          // Offer the update when the installed pack doesn't match the commit
-          // versions.json expects, but only once per commit — once the user
-          // has been offered it (or cancelled), don't nag again.
-          if (webPackCommit !== versions.commit && offeredWebPackCommit !== versions.commit) {
-            downloadReason = PackageDownloadReason.UpdateAvailable;
-          }
-        } catch (err) {
-          logger.error({ name: "loader", err: toError(err) }, "Failed to load web pack.");
-          downloadReason =
-            err instanceof Error && err.message === NO_WEBPACK_ERROR_MESSAGE
-              ? PackageDownloadReason.NotFound
-              : PackageDownloadReason.LoadFailed;
-        }
-      }
-
-      // We have a usable web pack that matches versions.commit
-      if (downloadReason === null) break;
-
-      LOGGER.debug(
-        {
-          expectedCommit: versions.commit,
-          offeredCommit: offeredWebPackCommit,
-          reason: downloadReason,
-        },
-        "Checked the web pack"
-      );
-
-      // Show the download window. It resolves when the download completes and
-      // rejects if the user cancels or the download fails.
-      let cancelled = false;
-      let failed = false;
-      try {
-        await showPackgeDownloadWindow(downloadReason);
-      } catch (e) {
-        cancelled = true;
-        if (e !== "CANCEL") {
-          failed = true;
-          logger.error({ name: "loader", err: toError(e) }, "Failed to download web pack.");
-        }
-      }
-
-      // Remember this commit so we don't offer the download again on the next
-      // launch, whether the user downloaded, cancelled, or the download failed.
-      offeredWebPackCommit = versions.commit;
-
-      if (!cancelled) {
-        LOGGER.info({ reason: downloadReason }, "Web pack download completed");
-      }
-
-      await writeFile(lastWebpackHashPath, offeredWebPackCommit).catch((e) => {
-        logger.warn(
-          { name: "loader", err: toError(e) },
-          "Cannot save current web pack commit hash."
-        );
-      });
-
-      if (cancelled) {
-        // The download didn't complete (cancelled or failed). If a usable pack
-        // is already on disk, keep launching with it; otherwise there is
-        // nothing to run with, so exit instead of looping forever.
-        const noUsablePack =
-          downloadReason === PackageDownloadReason.NotFound ||
-          downloadReason === PackageDownloadReason.LoadFailed;
-        if (failed) {
-          dialog.showErrorBox(
-            "Open Orpheus",
-            noUsablePack
-              ? "资源包下载失败"
-              : "资源包下载失败\n可通过 Open Orpheus 管理界面重新尝试下载"
-          );
-        }
-        if (noUsablePack) {
-          LOGGER.fatal({ reason: downloadReason, failed }, "No usable web pack, exiting");
-          app.exit(1);
-          return;
-        }
-
-        LOGGER.warn(
-          { reason: downloadReason, failed },
-          "Web pack download did not complete, continuing with the installed pack"
-        );
-
-        if (shouldRedownload) {
-          // Cancelled or failed the forced redownload — drop the flag and use
-          // the pack that is already on disk.
-          shouldRedownload = false;
-          continue;
-        }
-        // The loaded (even if mismatched) pack is usable; keep launching.
-        break;
-      }
-
-      if (shouldRedownload) {
-        // Download succeeded, drop the flag and restart cleanly
-        app.relaunch({
-          args: process.argv.filter((v) => v !== "--redownload-package"),
-        });
-        app.quit();
-        return;
-      }
-      // Loop to load the freshly downloaded web pack
+    if (await showPackageDownloadWindowIfNecessary()) {
+      // Returning `true` means the app should quit
+      return;
     }
 
-    // Some pages need window.channel, but do not really use
-    app.on("web-contents-created", (e, wc) => {
-      if (wc.session !== session.defaultSession) return; // Only enable for default session
-
-      wc.on("frame-created", (event, details) => {
-        const frame = details.frame;
-        if (!frame) return;
-
-        frame.on("dom-ready", () => {
-          if (frame.isDestroyed()) return;
-          const url = new URL(frame.url);
-          // We want only secure, trusted pages
-          if (url.protocol === "https:" || isNCMUrl(url))
-            void frame.executeJavaScript("window.channel = window.channel ?? {};");
-        });
-      });
-    });
-
-    LOGGER.debug("Enabled window.channel injection for default-session frames");
+    // See main/startup/app.ts for details
+    app.on("web-contents-created", onWebContentCreated);
 
     // Initialize schemes and get registrars
     const [registerOrpheusScheme, registerAudioScheme, registerAssetsScheme] = await Promise.all([
@@ -368,26 +197,7 @@ app.on("ready", async () => {
           );
         });
       }),
-      (async () => {
-        try {
-          const entries = await readdir(downloadTempDir);
-          for (const entry of entries) {
-            // Fire-and-forget for existing files
-            rm(path.resolve(downloadTempDir, entry), {
-              force: true,
-              recursive: true,
-            }).catch((e) =>
-              logger.error(
-                { name: "loader", err: toError(e), file: entry },
-                `Failed to delete download temporary file`
-              )
-            );
-          }
-        } catch (err) {
-          if (isFileNotFound(err)) return;
-          logger.error({ name: "loader", err: toError(err) }, `Failed to cleanup download temp`);
-        }
-      })(),
+      cleanupDownloadTemp(),
       import("./main/afp"),
       import("./main/fonts"),
       import("./main/mediaSession").then((m) => m.createMediaSession()),
@@ -395,54 +205,7 @@ app.on("ready", async () => {
       import("./main/request").then(async (m) => {
         m.setupRequestInterceptors();
 
-        // Set the proxy for both the app and our sessions
-        const setProxy = async (config: Parameters<typeof app.setProxy>[0]) => {
-          await Promise.all([
-            app.setProxy(config),
-            session.defaultSession.setProxy(config),
-            openOrpheusSession.setProxy(config),
-          ]);
-        };
-
-        // Apply stored proxy settings
-        const { kv: settings } = await import("./main/settings");
-        const proxy = await settings.get(SETTINGS.kProxy);
-        if (typeof proxy !== "string" || !proxy) return;
-
-        try {
-          const cfg: ProxyConfiguration = JSON.parse(proxy);
-
-          switch (cfg.Type) {
-            case "ie":
-              await setProxy({ mode: "system" });
-              break;
-            case "http":
-            case "socks4":
-            case "socks5": {
-              const srv = cfg[cfg.Type]!;
-              await setProxy({
-                mode: "fixed_servers",
-                proxyRules: `${cfg.Type}://${srv.Host}:${srv.Port}`,
-              });
-              if (srv.UserName || srv.Password) {
-                app.on("login", (event, wc, request, authInfo, callback) => {
-                  if (!authInfo.isProxy) return;
-                  event.preventDefault();
-                  callback(srv.UserName, srv.Password);
-                });
-              }
-              break;
-            }
-            default:
-              await setProxy({ mode: "direct" });
-              break;
-          }
-
-          const agents = await m.getProxyAgent(cfg);
-          m.setProxy(agents);
-        } catch (err) {
-          logger.warn({ name: "proxy" }, "Failed to load proxy configuration: %s", err);
-        }
+        await setupProxy(m, [session.defaultSession, openOrpheusSession]);
       }),
       prepareDeviceId().then(async () => {
         // Initialize initial cookies
@@ -495,40 +258,6 @@ app.on("ready", async () => {
   }
 });
 
-app.on("open-file", (e, path) => {
-  e.preventDefault();
-  LOGGER.debug({ file: path }, "Received an open-file request");
-  setStartupTask({
-    type: "openFile",
-    file: path,
-  });
-  sendIfAlive(mainWindow, "channel.call", "ipc.onipcmessagerecived", 2, path);
-});
-
-app.on("open-url", (e, url) => {
-  if (!url.startsWith("orpheus://")) return;
-  e.preventDefault();
-  LOGGER.debug({ url: url.split("?")[0] }, "Received an open-url request");
-  setStartupTask({
-    type: "openUrl",
-    url,
-  });
-  sendIfAlive(mainWindow, "channel.call", "ipc.onipcmessagerecived", 3, url);
-});
-
-app.on("second-instance", async (event, argv) => {
-  if (!mainWindow || mainWindow.isDestroyed()) return;
-  const cmd = await raceArgument<[number, string]>(async (arg) => {
-    const webCmd = parseWebCommand(arg);
-    if (webCmd) return [3, webCmd];
-    const localFile = await parseLocalFile(arg);
-    if (localFile) return [2, localFile];
-    return null;
-  }, argv);
-  LOGGER.debug({ command: cmd?.[0] ?? null }, "Handled a second-instance launch");
-  if (cmd) {
-    sendIfAlive(mainWindow, "channel.call", "ipc.onipcmessagerecived", ...cmd);
-    return;
-  }
-  sendIfAlive(mainWindow, "channel.call", "ipc.onipcmessagerecived", 1, null);
-});
+app.on("open-file", openFileHandler);
+app.on("open-url", openUrlHandler);
+app.on("second-instance", secondInstanceHandler);
