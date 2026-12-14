@@ -158,6 +158,9 @@ function scaffoldSteps({ job }: RenderContext, layout: Layout): Step[] {
     { op: "run", argv: ["node", ...args] },
     { op: "mkdir", path: stageApp },
     { op: "copy", from: { kind: "app" }, to: `${stageApp}/` },
+    // The packaged app dir arrives mode 0700, and `cp -a src/.` keeps it.
+    // Directory only: chrome-sandbox gets its setuid bit in %install.
+    { op: "run", argv: ["chmod", "0755", stageApp] },
   ];
 }
 
@@ -173,6 +176,8 @@ function prebuiltSteps({ job }: RenderContext, layout: Layout): Step[] {
       { op: "copy", from: { kind: "path", path: "prebuilt/scaffold/." }, to: `${STAGE}/` },
       { op: "mkdir", path: stageApp },
       { op: "copy", from: { kind: "path", path: "prebuilt/app/." }, to: `${stageApp}/` },
+      // See `appSteps`.
+      { op: "run", argv: ["chmod", "0755", stageApp] },
     ];
   }
   return [
@@ -183,6 +188,8 @@ function prebuiltSteps({ job }: RenderContext, layout: Layout): Step[] {
     { op: "copy", from: { kind: "path", path: "prebuilt/scaffold/usr" }, to: `${STAGE}/` },
     { op: "mkdir", path: stageApp },
     { op: "copy", from: { kind: "path", path: "prebuilt/app/." }, to: `${stageApp}/` },
+    // See `appSteps`.
+    { op: "run", argv: ["chmod", "0755", stageApp] },
   ];
 }
 
@@ -283,6 +290,8 @@ function flatpakInstallSteps(job: Job, payload: FlatpakPayload): Step[] {
   if (payload.app !== undefined) {
     steps.push({ op: "mkdir", path: `/app/lib/${name}` });
     steps.push({ op: "copy", from: { kind: "path", path: payload.app }, to: `/app/lib/${name}/` });
+    // The bundle installs the app tree as-is; see `appSteps`.
+    steps.push({ op: "run", argv: ["chmod", "0755", `/app/lib/${name}`] });
   }
   steps.push({
     op: "install",
