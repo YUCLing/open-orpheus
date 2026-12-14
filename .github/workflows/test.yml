@@ -512,7 +512,7 @@ jobs:
       - name: Install flatpak build dependencies
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y flatpak flatpak-builder appstream elfutils
+          sudo apt-get install -y flatpak flatpak-builder libarchive-tools appstream elfutils
 
       - name: Install flatpak-node-generator and flatpak-cargo-generator
         run: |
