@@ -421,8 +421,9 @@ jobs:
       - name: Run native coverage
         run: pnpm coverage:native
 
+      # Partial report; upload only alongside the full `rust` report.
       - name: Upload native coverage to Codecov
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && (github.event_name == 'workflow_dispatch' || needs.changes.outputs.rust == 'true') }}
         uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
           files: coverage/native/lcov.info
