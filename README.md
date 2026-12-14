@@ -28,35 +28,35 @@
 <details>
 <summary>主界面</summary>
 
-![主界面](assets/screenshots/1.png)
+![主界面](assets/screenshots/main-window.png)
 
 </details>
 
 <details>
 <summary>播放界面</summary>
 
-![播放界面](assets/screenshots/2.png)
+![播放界面](assets/screenshots/player.png)
 
 </details>
 
 <details>
 <summary>设置界面</summary>
 
-![设置界面](assets/screenshots/3.png)
+![设置界面](assets/screenshots/manage.png)
 
 </details>
 
 <details>
 <summary>迷你播放器和桌面歌词</summary>
 
-![迷你播放器和桌面歌词](assets/screenshots/4.png)
+![迷你播放器和桌面歌词](assets/screenshots/mini-player-and-desktop-lrc.png)
 
 </details>
 
 <details>
 <summary>迷你播放器列表</summary>
 
-![迷你播放器列表](assets/screenshots/5.png)
+![迷你播放器列表](assets/screenshots/mini-player.png)
 
 </details>
 
