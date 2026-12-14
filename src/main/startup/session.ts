@@ -1,11 +1,12 @@
 import { platform } from "node:os";
 
-import { session } from "electron";
+import { app, session } from "electron";
 
 import { CORE_VERSION } from "@/constants";
 
 export function setUserAgent() {
-  let userAgent = session.defaultSession.getUserAgent();
+  // FIXME(electron): Session User-Agent override doesn't got inherited to remote iframes
+  let userAgent = app.userAgentFallback;
   if (platform() !== "win32") {
     // Force Windows User-Agent
     userAgent = userAgent.replace(
@@ -13,7 +14,7 @@ export function setUserAgent() {
       "Mozilla/5.0 (Windows NT 10.0; WOW64)"
     );
   }
-  session.defaultSession.setUserAgent(`${userAgent} NeteaseMusicDesktop/${CORE_VERSION}`);
+  app.userAgentFallback = `${userAgent} NeteaseMusicDesktop/${CORE_VERSION}`;
 }
 
 export function allowDefaultSessionMediaAccess() {
