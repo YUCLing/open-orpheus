@@ -28,35 +28,35 @@ What else do you expect! It just provides an environment for the original client
 <details>
 <summary>Main Interface</summary>
 
-![Main Interface](../../assets/screenshots/1.png)
+![Main Interface](../../assets/screenshots/main-window.png)
 
 </details>
 
 <details>
 <summary>Playback Interface</summary>
 
-![Playback Interface](../../assets/screenshots/2.png)
+![Playback Interface](../../assets/screenshots/player.png)
 
 </details>
 
 <details>
 <summary>Settings Interface</summary>
 
-![Settings Interface](../../assets/screenshots/3.png)
+![Settings Interface](../../assets/screenshots/manage.png)
 
 </details>
 
 <details>
 <summary>Mini Player & Desktop Lyrics</summary>
 
-![Mini Player & Desktop Lyrics](../../assets/screenshots/4.png)
+![Mini Player & Desktop Lyrics](../../assets/screenshots/mini-player-and-desktop-lrc.png)
 
 </details>
 
 <details>
 <summary>Mini Player List</summary>
 
-![Mini Player List](../../assets/screenshots/5.png)
+![Mini Player List](../../assets/screenshots/mini-player.png)
 
 </details>
 
