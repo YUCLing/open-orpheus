@@ -241,4 +241,16 @@ contextBridge.executeInMainWorld({
   args: [channel, mainWorldInterface],
 });
 
+if (channel === "music-desktop") {
+  addEventListener("click", (e) => {
+    if (!e.isTrusted) return;
+    e.preventDefault();
+    fireNativeCall("desktop.onHookMouseMessage", {
+      type: 514, // WM_LBUTTONUP
+      x: e.clientX,
+      y: e.clientY,
+    });
+  });
+}
+
 void installPreloadPlugins(preloadRegistry, preloadRealm);

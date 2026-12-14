@@ -48,6 +48,7 @@ export default class MusicDesktopWindow extends ManagedWindow {
       show: false,
       webPreferences: {
         preload: join(import.meta.dirname, "preload.cjs"),
+        additionalArguments: ["--preload-channel=music-desktop"],
       },
     });
     if (isAppUrl(url)) {
