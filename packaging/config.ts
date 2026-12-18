@@ -92,7 +92,7 @@ export const packagingConfig: PackagingConfig = {
   },
   deb: {
     section: "sound",
-    buildDepends: ["debhelper-compat (= 13)", "build-essential"],
+    buildDepends: ["debhelper-compat (= 13)", "dh-apparmor", "build-essential"],
     depends: ["libgtk-3-0", "libnss3"],
   },
   rpm: {

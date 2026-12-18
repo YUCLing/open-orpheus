@@ -94,7 +94,7 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -y
-          sudo apt-get install -y flatpak flatpak-builder libarchive-tools appstream elfutils debhelper-compat
+          sudo apt-get install -y flatpak flatpak-builder libarchive-tools appstream elfutils debhelper-compat dh-apparmor
 
       - name: Validate metainfo
         if: runner.os == 'Linux'

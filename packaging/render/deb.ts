@@ -101,6 +101,13 @@ export async function renderDeb(job: Job): Promise<Record<string, string>> {
     `\tmkdir -p debian/${name}/usr`,
     `\tcp -a ${STAGE}/usr/. debian/${name}/usr/`,
     "",
+    // Register the AppArmor profile in dh_install's install-tree handling and
+    // let debhelper reload it on installation (Ubuntu 24.04 user namespaces).
+    "override_dh_install:",
+    "\tset -e",
+    "\tdh_install",
+    `\tdh_apparmor --profile-name=${name} -p${name}`,
+    "",
     "override_dh_fixperms:",
     "\tset -e",
     "\tdh_fixperms",
@@ -121,10 +128,11 @@ export async function renderDeb(job: Job): Promise<Record<string, string>> {
   ].join("\n");
 
   const templates = resolve(import.meta.dirname, "../templates/debian");
-  const [copyright, triggers, sourceFormat] = await Promise.all([
+  const [copyright, triggers, sourceFormat, apparmor] = await Promise.all([
     readFile(join(templates, "copyright"), "utf-8"),
     readFile(join(templates, "triggers"), "utf-8"),
     readFile(join(templates, "source/format"), "utf-8"),
+    readFile(join(templates, "apparmor"), "utf-8"),
   ]);
 
   return {
@@ -132,6 +140,8 @@ export async function renderDeb(job: Job): Promise<Record<string, string>> {
     rules: rules,
     copyright: copyright,
     triggers: triggers,
+    [`apparmor/${name}`]: apparmor,
+    [`${name}.install`]: `debian/apparmor/${name} etc/apparmor.d\n`,
     "source/format": sourceFormat,
   };
 }
