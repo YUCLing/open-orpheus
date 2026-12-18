@@ -15,13 +15,36 @@ describe("metadata rendering", () => {
     });
     const files = await renderDeb(job);
     expect(files.control).toContain(
-      "Build-Depends: debhelper-compat (= 13), build-essential, tar, xz-utils"
+      "Build-Depends: debhelper-compat (= 13), dh-apparmor, build-essential, tar, xz-utils"
     );
     expect(files.control).toContain("Depends: ${misc:Depends}, libgtk-3-0, libnss3");
     expect(files.rules).toContain("override_dh_auto_build:");
     expect(files.rules).not.toContain("build.sh");
     expect(files.rules).toContain("chmod 4755");
     expect(files["source/format"]).toContain("3.0 (quilt)");
+  });
+
+  it("ships an AppArmor profile that allows unprivileged user namespaces", async () => {
+    const job = await resolveJob({
+      format: "deb",
+      intent: "source",
+      mode: "source",
+      toolchain: "vendor",
+    });
+    const files = await renderDeb(job);
+
+    // Ubuntu 23.10+ restricts unprivileged user namespaces; the Electron
+    // sandbox still needs them, so the package ships a userns profile.
+    expect(files["apparmor/open-orpheus"]).toContain("abi <abi/4.0>");
+    expect(files["apparmor/open-orpheus"]).toContain(
+      "profile open-orpheus /usr/lib/open-orpheus/open-orpheus flags=(unconfined)"
+    );
+    expect(files["apparmor/open-orpheus"]).toContain("userns,");
+    expect(files["open-orpheus.install"]).toBe("debian/apparmor/open-orpheus etc/apparmor.d\n");
+
+    expect(files.rules).toContain(
+      "override_dh_install:\n\tset -e\n\tdh_install\n\tdh_apparmor --profile-name=open-orpheus -popen-orpheus"
+    );
   });
 
   it("renders the network toolchain build dependencies", async () => {

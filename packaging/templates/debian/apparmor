@@ -1,0 +1,11 @@
+# Allow Open Orpheus to use unprivileged user namespaces, which the Electron
+# sandbox needs on distributions that restrict them (Ubuntu 23.10+).
+abi <abi/4.0>,
+include <tunables/global>
+
+profile open-orpheus /usr/lib/open-orpheus/open-orpheus flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/open-orpheus>
+}

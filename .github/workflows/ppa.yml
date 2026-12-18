@@ -70,7 +70,7 @@ jobs:
       - name: Install build and upload tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends build-essential debhelper dput
+          sudo apt-get install -y --no-install-recommends build-essential debhelper dh-apparmor dput
 
       - name: Import the signing key
         id: key
