@@ -70,7 +70,7 @@ jobs:
       - name: Install build and upload tools
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends build-essential debhelper dput
+          sudo apt-get install -y --no-install-recommends build-essential debhelper dh-apparmor dput
 
       - name: Import the signing key
         id: key
@@ -95,13 +95,24 @@ jobs:
         run: |
           # `pipefail` matters: the archive query is a pipeline, and its failure
           # must not read as "already published".
+          # `pipefail` matters: the archive query is a pipeline, and its failure
+          # must not read as "already published".
           set -euo pipefail
           # An explicit input wins, then the repository variable, then noble.
           series_list=${SERIES_INPUT:-${SERIES_CONFIGURED:-noble}}
           echo "Publishing for: ${series_list}"
           pnpm install --frozen-lockfile --ignore-scripts
 
-          publish_series() {
+          # Count matching source versions, so the pre-check and the confirmation
+          # wait agree on what "accepted" means.
+          archive_has() {
+            curl -fsS "https://api.launchpad.net/devel/~luorain/+archive/ubuntu/open-orpheus?ws.op=getPublishedSources&exact_match=true&source_name=open-orpheus&distro_series=https%3A%2F%2Fapi.launchpad.net%2Fdevel%2Fubuntu%2F$1" \
+              | python3 -c 'import json,sys; target = sys.argv[1]; print(sum(1 for e in json.load(sys.stdin).get("entries", []) if e.get("source_package_version") == target))' "$2"
+          }
+
+          # Build (retrying if the build itself fails) and upload one series.
+          # The archive's verdict is asynchronous, so it is not awaited here.
+          upload_series() {
             local series="$1"
             # Validate before the name is used anywhere: the same rule the CLI
             # applies (`^[a-z][a-z0-9-]*$`), but earlier, so nothing reaches a
@@ -110,19 +121,10 @@ jobs:
               echo "::error::invalid Ubuntu series: ${series}"
               return 1
             fi
-            # The revision is a function of the series, not of this loop's
-            # position: a later `-f series=jammy` must not reuse the revision
-            # that `noble` already published. The `.debian.tar.*` name carries
-            # the revision, and the archive refuses one name with two contents.
-            revision="1~${series}1"
-            source_version="${version}-${revision}"
+            local revision="1~${series}1"
+            local source_version="${version}-${revision}"
             echo "::group::open-orpheus ${source_version} for ${series}"
-            # A published source is immutable, so a re-run for the same series is
-            # skipped rather than rejected by the archive. The version travels as
-            # an argument, never as Python source.
-            # A failed query must not read as "nothing published yet".
-            if ! published=$(curl -fsS "https://api.launchpad.net/devel/~luorain/+archive/ubuntu/open-orpheus?ws.op=getPublishedSources&exact_match=true&source_name=open-orpheus&distro_series=https%3A%2F%2Fapi.launchpad.net%2Fdevel%2Fubuntu%2F${series}" \
-              | python3 -c 'import json,sys; version = sys.argv[1]; print(sum(1 for e in json.load(sys.stdin).get("entries", []) if e.get("source_package_version") == version))' "${source_version}"); then
+            if ! published=$(archive_has "$series" "$source_version"); then
               echo "::error::could not query the archive for ${series}"
               echo "::endgroup::"
               return 1
@@ -132,12 +134,6 @@ jobs:
               echo "::endgroup::"
               return 0
             fi
-            # This function is invoked as `publish_series ... || failures=...`,
-            # a context where Bash ignores `set -e`, so every step is checked.
-            #
-            # A failed build is retried from scratch; a failed upload retries the
-            # same `.changes`, because rebuilding would produce a different
-            # `orig.tar.gz` that the archive would reject as a second copy.
             local attempt=1
             local max_attempts=3
             local built=""
@@ -149,36 +145,95 @@ jobs:
                 else
                   echo "::warning::build attempt ${attempt}/${max_attempts} failed for ${series}"
                   attempt=$((attempt + 1))
-                  # No point sleeping after the final attempt.
-                  if [ "$attempt" -le "$max_attempts" ]; then
-                    sleep $((attempt * 10))
-                  fi
+                  if [ "$attempt" -le "$max_attempts" ]; then sleep $((attempt * 10)); fi
                   continue
                 fi
               fi
-              if ( cd "out/make/deb-src/${series}" && dput ppa:luorain/open-orpheus ./*.changes ); then
+              if ( cd "out/make/deb-src/${series}" && dput -f ppa:luorain/open-orpheus ./*.changes ); then
+                echo "::notice::${source_version} uploaded for ${series}; awaiting archive confirmation"
                 echo "::endgroup::"
                 return 0
               fi
               echo "::warning::upload attempt ${attempt}/${max_attempts} failed for ${series}"
               attempt=$((attempt + 1))
-              # No point sleeping after the final attempt.
-              if [ "$attempt" -le "$max_attempts" ]; then
-                sleep $((attempt * 10))
-              fi
+              if [ "$attempt" -le "$max_attempts" ]; then sleep $((attempt * 10)); fi
             done
-            echo "::error::could not publish ${series} after ${max_attempts} attempts"
+            echo "::error::could not upload ${series} after ${max_attempts} attempts"
             echo "::endgroup::"
             return 1
           }
 
-          # One unsupported series must not abandon the others; the job fails at
-          # the end with the list of what did not publish.
+          # Uploads are sequential (each needs its own staged tree); the archive
+          # confirmation that follows is awaited for all series at once.
           failures=""
+          pending_series=()
+          pending_versions=()
           for series in $(printf '%s' "$series_list" | tr ',' ' '); do
             [ -n "$series" ] || continue
-            publish_series "$series" || failures="${failures} ${series}"
+            if upload_series "$series"; then
+              pending_series+=("$series")
+              pending_versions+=("${version}-1~${series}1")
+            else
+              failures="${failures} ${series}"
+            fi
           done
+
+          # Up to three upload rounds. Each round waits 75 minutes for the
+          # archive to confirm, backing off: 60s for the first 25 minutes,
+          # 3 min until 55, then 5 min until 75. A series still unconfirmed when
+          # the window closes is re-uploaded with the same `.changes`.
+          for round in 1 2 3; do
+            pending=""
+            for i in "${!pending_series[@]}"; do
+              [ -n "${pending_series[$i]}" ] && pending="${pending} ${pending_series[$i]}"
+            done
+            [ -n "$pending" ] || break
+
+            wait_start=$(date +%s)
+            while :; do
+              elapsed=$(( $(date +%s) - wait_start ))
+              [ "$elapsed" -lt $((75 * 60)) ] || break
+
+              remaining=0
+              for i in "${!pending_series[@]}"; do
+                [ -n "${pending_series[$i]}" ] || continue
+                if count=$(archive_has "${pending_series[$i]}" "${pending_versions[$i]}"); then
+                  if [ "$count" != "0" ]; then
+                    echo "::notice::${pending_series[$i]}: ${pending_versions[$i]} confirmed"
+                    pending_series[$i]=""
+                    continue
+                  fi
+                fi
+                remaining=$((remaining + 1))
+              done
+              [ "$remaining" -eq 0 ] && break
+
+              if [ "$elapsed" -lt $((25 * 60)) ]; then
+                sleep_s=60
+              elif [ "$elapsed" -lt $((55 * 60)) ]; then
+                sleep_s=180
+              else
+                sleep_s=300
+              fi
+              [ $((elapsed + sleep_s)) -lt $((75 * 60)) ] || sleep_s=$((75 * 60 - elapsed))
+              sleep "$sleep_s"
+            done
+
+            still=""
+            for i in "${!pending_series[@]}"; do
+              [ -n "${pending_series[$i]}" ] || continue
+              if [ "$round" -lt 3 ]; then
+                echo "::warning::${pending_series[$i]}: ${pending_versions[$i]} not confirmed, re-uploading"
+                if ( cd "out/make/deb-src/${pending_series[$i]}" && dput -f ppa:luorain/open-orpheus ./*.changes ); then
+                  continue
+                fi
+              fi
+              still="${still} ${pending_series[$i]}"
+              pending_series[$i]=""
+            done
+            failures="${failures}${still}"
+          done
+
           if [ -n "$failures" ]; then
             echo "::error::failed series:${failures}"
             exit 1
