@@ -531,7 +531,7 @@
                     <p class="text-sm text-gray-600">{CONFIGURATION_LABELS[configuration!.kind]}</p>
                   {/if}
                   <div
-                    class="[all:initial]"
+                    class="[all:revert]"
                     data-plugin-configuration
                     data-plugin-id={plugin.id}
                     {@attach configurationAttachment(plugin)}
