@@ -13,7 +13,7 @@ import { isMusicFile } from "../util/musicFile";
 import { normalizePath } from "../util/path";
 import { sendIfAlive } from "../util/send";
 import { toError } from "@shared/util";
-import { commentToID3Metadata } from "../id3";
+import { commentToID3Json, commentToID3Metadata } from "../id3";
 
 type MusicLibraries = "<mymusic>" | "<download>" | "<windowsmedia>" | "<itunes>" | string;
 
@@ -365,16 +365,19 @@ registerCallHandler<[string, string, boolean], void>(
       try {
         const [stats, taggedFile] = await Promise.all([stat(fullPath), MusicFile.load(fullPath)]);
 
+        const id3String = commentToID3Json(taggedFile.comment) ?? undefined;
+
         sendIfAlive(event.sender, "channel.call", "musiclibrary.onreadmusicinfo", taskId, path, 0, {
           album: taggedFile.album,
           artist: taggedFile.artist,
           audiomd5: "",
           bitrate: taggedFile.bitRate,
-          comment: taggedFile.comment,
+          comment: id3String ?? taggedFile.comment,
           duration: taggedFile.duration,
           filesize: stats.size,
           genre: taggedFile.genre,
           title: taggedFile.title || basename(fullPath),
+          id3String,
         });
       } catch (err) {
         sendIfAlive(
