@@ -32,6 +32,7 @@ import {
 } from "../windows/mini-player";
 import { setFont } from "../gui";
 import { mediaSession } from "../mediaSession";
+import { CHANNEL_CALL } from "@shared/channel";
 
 let listItems: ListElement[] = [];
 let currentPlay: string | null = null;
@@ -330,7 +331,7 @@ registerCallHandler<[string, string], [boolean]>(
     LOGGER.debug({ path }, "Desktop lyrics preview rendered");
     sendIfAlive(
       event.sender,
-      "channel.call",
+      CHANNEL_CALL,
       "player.onRenderLRCImageResult",
       path,
       true,

@@ -2,6 +2,7 @@ import { parseLocalFile, parseWebCommand, raceArgument } from "@main/arguments";
 import { setStartupTask } from "@main/lifecycle";
 import { sendIfAlive } from "@main/util/send";
 import { mainWindow } from "@main/window";
+import { CHANNEL_CALL } from "@shared/channel";
 
 type PreventableEvent = {
   preventDefault: () => void;
@@ -14,7 +15,7 @@ export function openFileHandler(e: PreventableEvent, path: string) {
     type: "openFile",
     file: path,
   });
-  sendIfAlive(mainWindow, "channel.call", "ipc.onipcmessagerecived", 2, path);
+  sendIfAlive(mainWindow, CHANNEL_CALL, "ipc.onipcmessagerecived", 2, path);
 }
 
 export function openUrlHandler(e: PreventableEvent, url: string) {
@@ -25,7 +26,7 @@ export function openUrlHandler(e: PreventableEvent, url: string) {
     type: "openUrl",
     url,
   });
-  sendIfAlive(mainWindow, "channel.call", "ipc.onipcmessagerecived", 3, url);
+  sendIfAlive(mainWindow, CHANNEL_CALL, "ipc.onipcmessagerecived", 3, url);
 }
 
 export async function secondInstanceHandler(e: unknown, argv: string[]) {
@@ -39,8 +40,8 @@ export async function secondInstanceHandler(e: unknown, argv: string[]) {
   }, argv);
   LOGGER.debug({ command: cmd?.[0] ?? null }, "Handled a second-instance launch");
   if (cmd) {
-    sendIfAlive(mainWindow, "channel.call", "ipc.onipcmessagerecived", ...cmd);
+    sendIfAlive(mainWindow, CHANNEL_CALL, "ipc.onipcmessagerecived", ...cmd);
     return;
   }
-  sendIfAlive(mainWindow, "channel.call", "ipc.onipcmessagerecived", 1, null);
+  sendIfAlive(mainWindow, CHANNEL_CALL, "ipc.onipcmessagerecived", 1, null);
 }

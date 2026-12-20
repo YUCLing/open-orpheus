@@ -21,6 +21,7 @@ import globalLogger from "../logger";
 import { parseLocalFile, parseMoveRun, parseWebCommand, raceArgument } from "../arguments";
 import pickColor from "@main/windows/color-picker";
 import type { Color } from "@shared/contracts/color-picker-api";
+import { CHANNEL_CALL } from "@shared/channel";
 
 registerCallHandler<string[], void>("app.log", (_ev, ...args) => {
   const raw = args.map((v) => String(v)).join(" ");
@@ -192,7 +193,7 @@ function createButtonFactory(webContents: WebContents): (btn: Button) => Promise
       tooltip: btn.tooltip,
       icon: nativeImage.createFromBuffer(Buffer.from(buf)),
       click() {
-        sendIfAlive(webContents, "channel.call", "player.onthumbnailaction", btn.id);
+        sendIfAlive(webContents, CHANNEL_CALL, "player.onthumbnailaction", btn.id);
       },
     };
   };
@@ -366,7 +367,7 @@ registerCallHandler<[string, string, "", string], void>(
       filters,
     });
     if (result.canceled) {
-      sendIfAlive(event.sender, "channel.call", "app.onSelectFileAndDir", false, taskId);
+      sendIfAlive(event.sender, CHANNEL_CALL, "app.onSelectFileAndDir", false, taskId);
       return;
     }
     const items: { isDir: boolean; path: string }[] = [];
@@ -376,7 +377,7 @@ registerCallHandler<[string, string, "", string], void>(
         items.push({ isDir: statResult.isDirectory(), path: filePath });
       })
     );
-    sendIfAlive(event.sender, "channel.call", "app.onSelectFileAndDir", true, taskId, items);
+    sendIfAlive(event.sender, CHANNEL_CALL, "app.onSelectFileAndDir", true, taskId, items);
   }
 );
 
@@ -391,12 +392,12 @@ registerCallHandler<[string, string, "", string], void>(
       properties: ["openDirectory", "dontAddToRecent", "createDirectory"],
     });
     if (result.canceled) {
-      sendIfAlive(event.sender, "channel.call", "app.onSelectDir", false, taskId);
+      sendIfAlive(event.sender, CHANNEL_CALL, "app.onSelectDir", false, taskId);
       return;
     }
     sendIfAlive(
       event.sender,
-      "channel.call",
+      CHANNEL_CALL,
       "app.onselectsystemfile",
       true,
       taskId,
@@ -426,7 +427,7 @@ registerCallHandler<[string, string], void>("app.chooseColor", (event, type, ini
     }
     sendIfAlive(
       wc,
-      "channel.call",
+      CHANNEL_CALL,
       "app.onchooseColorResult",
       type,
       result.rgb.r,
@@ -492,8 +493,16 @@ registerCallbackHandler<
   wnd.focus();
   wnd.show();
 
+  let answered = false;
+  const answer = (value: unknown): void => {
+    if (answered) return;
+    answered = true;
+    clearTimeout(timeout);
+    callback(value);
+  };
+
   const timeout = setTimeout(() => {
-    callback({ action: "no", userdata: params.userdata });
+    answer({ action: "no", userdata: params.userdata });
   }, 30000);
 
   dialog
@@ -508,15 +517,13 @@ registerCallbackHandler<
       noLink: true,
     })
     .then((result) => {
-      clearTimeout(timeout);
-      callback({
+      answer({
         action: result.response === 0 ? "yes" : "no",
         userdata: params.userdata,
       });
     })
     .catch(() => {
-      clearTimeout(timeout);
-      callback({ action: "no", userdata: params.userdata });
+      answer({ action: "no", userdata: params.userdata });
     });
 });
 
@@ -543,10 +550,10 @@ registerCallHandler<[number, ProxyTypes, string, string, string, string], void>(
           throwHttpErrors: false,
         });
         LOGGER.debug({ taskId, ok: req.ok, status: req.statusCode }, "Proxy test finished");
-        sendIfAlive(event.sender, "channel.call", "app.ontestproxy", taskId, req.ok ? 0 : 7);
+        sendIfAlive(event.sender, CHANNEL_CALL, "app.ontestproxy", taskId, req.ok ? 0 : 7);
       } catch (error) {
         LOGGER.debug({ taskId, err: toError(error) }, "Proxy test request failed");
-        sendIfAlive(event.sender, "channel.call", "app.ontestproxy", taskId, 7);
+        sendIfAlive(event.sender, CHANNEL_CALL, "app.ontestproxy", taskId, 7);
       }
     })();
   }

@@ -2,6 +2,7 @@ import { ipcRenderer } from "electron";
 import SDK from "@yxim/nim-web-sdk";
 
 import type { NetworkFetchRequest, NetworkFetchResponse } from "@main/network/types";
+import { CHANNEL_CALL } from "@shared/channel";
 
 export default class YunxinIM extends EventTarget {
   static APP_KEY = "3a6a3e48f6854dfa4e4464f3bdaec3b4";
@@ -22,7 +23,7 @@ export default class YunxinIM extends EventTarget {
 
   async connect() {
     const res: NetworkFetchResponse = (
-      await ipcRenderer.invoke("channel.call", "network.fetch", {
+      await ipcRenderer.invoke(CHANNEL_CALL, "network.fetch", {
         url: "https://music.163.com/api/middle/im/token/get",
         method: "POST",
         headers: {},

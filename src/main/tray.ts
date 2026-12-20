@@ -11,6 +11,7 @@ import { kv as settings } from "./settings";
 import showManageWindow from "./windows/manage";
 
 import iconFilename from "../../assets/icon_256.png?no-inline";
+import { CHANNEL_CALL } from "@shared/channel";
 
 let quitRequested = false;
 
@@ -28,7 +29,7 @@ const defaultMenuItems: MenuItemConstructorOptions[] = [
       if (
         trayInstalled &&
         !quitRequested &&
-        sendIfAlive(mainWindow, "channel.call", "winhelper.onmenuclick", "exitApp", 0)
+        sendIfAlive(mainWindow, CHANNEL_CALL, "winhelper.onmenuclick", "exitApp", 0)
       ) {
         // NCM seems to be ready, and is not , we will go with graceful way as of now
         quitRequested = true;
@@ -99,7 +100,7 @@ async function clickHandler() {
   const clickBehavior = await settings.get(SETTINGS.kTrayClickBehavior);
   sendIfAlive(
     mainWindow,
-    "channel.call",
+    CHANNEL_CALL,
     // We only send rightclick here if is Linux, the main window is visible, and the user has not set the click behavior to "always-show-main-window",
     // or, on Linux, if the user has set the click behavior to "always-show-menu", in which case we always send rightclick to show the menu
     os.platform() !== "linux" ||
@@ -111,7 +112,7 @@ async function clickHandler() {
 }
 
 function rightClickHandler() {
-  sendIfAlive(mainWindow, "channel.call", "trayicon.onrightclick");
+  sendIfAlive(mainWindow, CHANNEL_CALL, "trayicon.onrightclick");
 }
 
 export function install() {
@@ -138,7 +139,7 @@ export function install() {
           label: "显示网易云音乐菜单",
           click: () => {
             // Although it can't be non-existing...
-            sendIfAlive(mainWindow, "channel.call", "trayicon.onrightclick");
+            sendIfAlive(mainWindow, CHANNEL_CALL, "trayicon.onrightclick");
           },
         },
         {

@@ -9,6 +9,7 @@ import { getWindowSizeStatus } from "../util/window";
 import { window as miniPlayerWindow } from "./mini-player";
 import { LifecycleState, setLifecycleState } from "../lifecycle";
 import { toError } from "@shared/util";
+import { CHANNEL_CALL } from "@shared/channel";
 
 const mainWindowOptions = {
   width: 1280,
@@ -57,10 +58,10 @@ function setupMainWindow(mainWindow: MainWindow) {
   wnd.on("restore", sendSizeState);
 
   wnd.on("focus", () => {
-    sendIfAlive(wnd, "channel.call", "winhelper.onfocus");
+    sendIfAlive(wnd, CHANNEL_CALL, "winhelper.onfocus");
   });
   wnd.on("blur", () => {
-    sendIfAlive(wnd, "channel.call", "winhelper.onlosefocus");
+    sendIfAlive(wnd, CHANNEL_CALL, "winhelper.onlosefocus");
   });
 
   wnd.on("show", () => {
@@ -86,7 +87,7 @@ export class MainWindow extends ManagedWindow {
     super();
     this.useWindowSession("main");
     // Closing the main window asks the app to shut down; quitting closes it.
-    this.requestCloseApproval(() => this.send("channel.call", "winhelper.onclose"));
+    this.requestCloseApproval(() => this.send(CHANNEL_CALL, "winhelper.onclose"));
     this.createBrowserWindow(mainWindowOptions);
     setupMainWindow(this);
     LOGGER.info({ windowId: this.id }, "Main window created");
@@ -105,14 +106,14 @@ export class MainWindow extends ManagedWindow {
     const wnd = this.window;
     if (!wnd || wnd.isDestroyed()) return;
     const [state, width, height, scaleFactor] = getWindowSizeStatus(wnd);
-    sendIfAlive(wnd, "channel.call", "winhelper.onsizeWindowDone", {
+    sendIfAlive(wnd, CHANNEL_CALL, "winhelper.onsizeWindowDone", {
       top: 0,
       left: 0,
       right: width,
       bottom: height,
       deviceScaleFactor: scaleFactor,
     });
-    sendIfAlive(wnd, "channel.call", "winhelper.onSizeStatus", state, width, height, scaleFactor);
+    sendIfAlive(wnd, CHANNEL_CALL, "winhelper.onSizeStatus", state, width, height, scaleFactor);
   }
 }
 

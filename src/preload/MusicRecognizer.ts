@@ -1,6 +1,7 @@
 import { ipcRenderer } from "electron";
 import Emittery from "emittery";
 import { toError } from "@shared/util";
+import { CHANNEL_CALL } from "@shared/channel";
 
 async function getDesktopAudioStream() {
   // Since getDisplayMedia() requires a video track, if this option is set to false the promise will reject with a TypeError.
@@ -191,7 +192,7 @@ export default class MusicRecognizer extends Emittery<MusicRecognizerEvents> {
       times: message.times.toString(),
     }).toString();
 
-    const [res] = (await ipcRenderer.invoke("channel.call", "network.fetch", {
+    const [res] = (await ipcRenderer.invoke(CHANNEL_CALL, "network.fetch", {
       url: `https://interfacepc.music.163.com/api/music/audio/match?${payload}`,
       method: "GET",
       body: "",

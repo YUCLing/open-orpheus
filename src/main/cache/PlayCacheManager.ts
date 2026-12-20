@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 
 import { mainWindow } from "../window";
 import { sendIfAlive } from "../util/send";
+import { CHANNEL_CALL } from "@shared/channel";
 
 // #region Types
 
@@ -289,7 +290,7 @@ export default class PlayCacheManager {
   }
 
   private notifyPlayCacheUpdate(meta: CacheTrackMeta, playCacheUpdateType: number): void {
-    sendIfAlive(mainWindow, "channel.call", "storage.onPlayCacheUpdate", {
+    sendIfAlive(mainWindow, CHANNEL_CALL, "storage.onPlayCacheUpdate", {
       ...meta,
       playCacheUpdateType,
     });

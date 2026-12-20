@@ -32,6 +32,7 @@ import type {
 import { registerLyricsHandlers } from "../bridge/modules/lyrics";
 import { font } from "../gui";
 import { events as settingsEvents, kv as settings } from "../settings";
+import { CHANNEL_CALL } from "@shared/channel";
 
 // State
 let playInfo: MiniPlayerPlayInfo | null = null;
@@ -457,7 +458,7 @@ function setupMiniPlayerWindow(wnd: BrowserWindow): BrowserWindow {
       dragWindow(hwnd);
     },
     fireCall: async (event, cmd, ...args) => {
-      sendIfAlive(mainWindow, "channel.call", cmd, ...args);
+      sendIfAlive(mainWindow, CHANNEL_CALL, cmd, ...args);
     },
   });
   miniPlayerEvents = mount.emit;
@@ -472,7 +473,7 @@ function setupMiniPlayerWindow(wnd: BrowserWindow): BrowserWindow {
 
 /** Closing the window asks the player to close, unless it is being dismissed. */
 function notifyMiniPlayerClose() {
-  sendIfAlive(mainWindow, "channel.call", "player.onrequestclose", "");
+  sendIfAlive(mainWindow, CHANNEL_CALL, "player.onrequestclose", "");
 }
 
 class MiniPlayerWindow extends ManagedWindow {

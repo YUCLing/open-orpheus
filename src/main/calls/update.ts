@@ -2,6 +2,7 @@ import { BrowserWindow, Notification } from "electron";
 
 import { registerCallHandler } from "../calls";
 import { sendIfAlive } from "../util/send";
+import { CHANNEL_CALL } from "@shared/channel";
 
 registerCallHandler<
   [
@@ -36,7 +37,7 @@ registerCallHandler<
     }).show();
     sendIfAlive(
       event.sender,
-      "channel.call",
+      CHANNEL_CALL,
       "update.onupdateprogress",
       "", // currentFile
       0, // downloadPercent

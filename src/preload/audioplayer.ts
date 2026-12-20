@@ -2,6 +2,7 @@ import { ipcRenderer } from "electron";
 import { fireNativeCall } from "./channel";
 import Player, { AudioPlayerState } from "./Player";
 import { toError } from "@shared/util";
+import { CHANNEL_CALL } from "@shared/channel";
 
 export const PLAYING_EVENTS = ["play", "playing"] as const;
 export const HALTED_EVENTS = ["pause", "stalled", "ended", "error"] as const;
@@ -87,7 +88,7 @@ player.on("error", async ({ data }) => {
       throw data;
     }
     if (playInfo?.type === 4) {
-      const [res] = await ipcRenderer.invoke("channel.call", "network.fetch", {
+      const [res] = await ipcRenderer.invoke(CHANNEL_CALL, "network.fetch", {
         url: playInfo.musicurl,
         method: "HEAD",
         retryCount: 3,

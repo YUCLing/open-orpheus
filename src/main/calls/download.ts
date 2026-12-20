@@ -6,6 +6,7 @@ import startDownload, { type DownloadTask } from "../download";
 import { data as dataDir, downloadTemp } from "../folders";
 import { normalizePath, sanitizeRelativePath } from "../util/path";
 import { sendIfAlive } from "../util/send";
+import { CHANNEL_CALL } from "@shared/channel";
 
 type DownloadStartRequest = {
   ext_header: string;
@@ -70,7 +71,7 @@ registerCallHandler<[DownloadStartRequest], void>(
     LOGGER.debug({ id, size, type }, "Download started");
 
     task.on("progress", (e) => {
-      sendIfAlive(event.sender, "channel.call", "download.onprocess", id, {
+      sendIfAlive(event.sender, CHANNEL_CALL, "download.onprocess", id, {
         down: e.data.downloaded,
         islast: false,
         path: destPath,
@@ -95,7 +96,7 @@ registerCallHandler<[DownloadStartRequest], void>(
       }
 
       LOGGER.info({ id, type }, "Download completed");
-      sendIfAlive(event.sender, "channel.call", "download.onprocess", id, {
+      sendIfAlive(event.sender, CHANNEL_CALL, "download.onprocess", id, {
         down: e.data.downloaded,
         islast: true,
         path: destPath,
@@ -110,7 +111,7 @@ registerCallHandler<[DownloadStartRequest], void>(
 
     task.on("error", (e) => {
       LOGGER.error({ id, err: e.data }, "Download errored");
-      sendIfAlive(event.sender, "channel.call", "download.onprocess", id, {
+      sendIfAlive(event.sender, CHANNEL_CALL, "download.onprocess", id, {
         down: 0,
         islast: true,
         path: destPath,
