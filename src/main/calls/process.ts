@@ -12,6 +12,7 @@ import { isFileNotFound } from "../util/fs";
 import { normalizePath } from "../util/path";
 import { sendIfAlive } from "../util/send";
 import globalLogger from "../logger";
+import { CHANNEL_CALL } from "@shared/channel";
 
 type UploadPayload = {
   encrypt: 0 | 1;
@@ -59,7 +60,7 @@ async function handleUpload(event: Electron.IpcMainInvokeEvent, payload: UploadP
 
     sendIfAlive(
       event.sender,
-      "channel.call",
+      CHANNEL_CALL,
       "subprocess.oncall",
       0,
       "upload.onUpload",
@@ -166,7 +167,7 @@ async function handleUpload(event: Electron.IpcMainInvokeEvent, payload: UploadP
 
       sendIfAlive(
         event.sender,
-        "channel.call",
+        CHANNEL_CALL,
         "subprocess.oncall",
         0,
         "upload.onUpload",
@@ -205,7 +206,7 @@ async function handleUpload(event: Electron.IpcMainInvokeEvent, payload: UploadP
       uploadReq.on("uploadProgress", (progress: Progress) => {
         sendIfAlive(
           event.sender,
-          "channel.call",
+          CHANNEL_CALL,
           "subprocess.oncall",
           0,
           "upload.onUpload",
@@ -251,7 +252,7 @@ async function handleUpload(event: Electron.IpcMainInvokeEvent, payload: UploadP
 
       sendIfAlive(
         event.sender,
-        "channel.call",
+        CHANNEL_CALL,
         "subprocess.oncall",
         0,
         "upload.onUpload",
@@ -296,7 +297,7 @@ async function handleUpload(event: Electron.IpcMainInvokeEvent, payload: UploadP
 
       sendIfAlive(
         event.sender,
-        "channel.call",
+        CHANNEL_CALL,
         "subprocess.oncall",
         0,
         "upload.onUpload",
@@ -339,7 +340,7 @@ async function handleUpload(event: Electron.IpcMainInvokeEvent, payload: UploadP
 
       sendIfAlive(
         event.sender,
-        "channel.call",
+        CHANNEL_CALL,
         "subprocess.oncall",
         0,
         "upload.onUpload",
@@ -361,7 +362,7 @@ async function handleUpload(event: Electron.IpcMainInvokeEvent, payload: UploadP
     if (!isFileNotFound(e)) globalLogger.error({ name: "cloud-upload", err: e }, "Upload error");
     sendIfAlive(
       event.sender,
-      "channel.call",
+      CHANNEL_CALL,
       "subprocess.oncall",
       0,
       "upload.onUpload",

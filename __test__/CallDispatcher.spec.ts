@@ -1,6 +1,32 @@
 import { describe, expect, it, vi } from "vitest";
 
-import CallDispatcher from "@shared/CallDispatcher";
+import CallDispatcher, {
+  type Callback,
+  type CallbackLifetimeTracker,
+} from "@shared/CallDispatcher";
+
+class FakeCallbackLifetimeTracker implements CallbackLifetimeTracker {
+  private readonly entries = new Map<object, () => void>();
+
+  track(target: object, onReleased: () => void): () => void {
+    this.entries.set(target, onReleased);
+    return () => {
+      if (this.entries.get(target) === onReleased) this.entries.delete(target);
+    };
+  }
+
+  get pendingCount(): number {
+    return this.entries.size;
+  }
+
+  release(target: object): boolean {
+    const onReleased = this.entries.get(target);
+    if (!onReleased) return false;
+    this.entries.delete(target);
+    onReleased();
+    return true;
+  }
+}
 
 describe("CallDispatcher", () => {
   it("forwards an array result to the callback as separate arguments", async () => {
@@ -90,29 +116,149 @@ describe("CallDispatcher", () => {
   });
 
   it("prefers a callback handler over a plain handler", async () => {
-    const dispatcher = new CallDispatcher();
+    const tracker = new FakeCallbackLifetimeTracker();
+    const dispatcher = new CallDispatcher(tracker);
     dispatcher.registerHandler("cmd", () => ["plain"]);
+    let forwarded: ((...args: unknown[]) => void) | undefined;
     dispatcher.registerCallbackHandler("cmd", (callback, arg) => {
+      forwarded = callback;
       callback("streamed", arg);
     });
 
     const callback = vi.fn();
-    await expect(dispatcher.dispatch("cmd", callback, 7)).resolves.toBeUndefined();
+    const pending = dispatcher.dispatch("cmd", callback, 7);
 
     expect(callback).toHaveBeenCalledWith("streamed", 7);
+    expect(dispatcher.hasCallbackHandler("cmd")).toBe(true);
+    tracker.release(forwarded!);
+    await expect(pending).resolves.toBeUndefined();
   });
 
-  it("supports asynchronous callback handlers", async () => {
-    const dispatcher = new CallDispatcher();
+  it("supports asynchronous callback handlers and keeps the stream open after they settle", async () => {
+    const tracker = new FakeCallbackLifetimeTracker();
+    const dispatcher = new CallDispatcher(tracker);
+    let forwarded: ((...args: unknown[]) => void) | undefined;
     dispatcher.registerCallbackHandler("cmd", async (callback) => {
+      forwarded = callback;
       await Promise.resolve();
       callback("async");
     });
 
     const callback = vi.fn();
-    await dispatcher.dispatch("cmd", callback);
+    const pending = dispatcher.dispatch("cmd", callback);
+    let settled = false;
+    void pending.then(() => {
+      settled = true;
+    });
 
-    expect(callback).toHaveBeenCalledWith("async");
+    await vi.waitFor(() => expect(callback).toHaveBeenCalledWith("async"));
+    expect(settled).toBe(false);
+    expect(tracker.pendingCount).toBe(1);
+
+    expect(tracker.release(forwarded!)).toBe(true);
+    await expect(pending).resolves.toBeUndefined();
+  });
+
+  it("forwards callbacks invoked after a synchronous handler returns", async () => {
+    const tracker = new FakeCallbackLifetimeTracker();
+    const dispatcher = new CallDispatcher(tracker);
+    let forwarded: ((...args: unknown[]) => void) | undefined;
+    dispatcher.registerCallbackHandler("cmd", (callback) => {
+      forwarded = callback;
+    });
+
+    const callback = vi.fn();
+    const pending = dispatcher.dispatch("cmd", callback);
+    let settled = false;
+    void pending.then(() => {
+      settled = true;
+    });
+
+    expect(callback).not.toHaveBeenCalled();
+    expect(settled).toBe(false);
+    forwarded!("late");
+    expect(callback).toHaveBeenCalledWith("late");
+
+    expect(tracker.release(forwarded!)).toBe(true);
+    await expect(pending).resolves.toBeUndefined();
+  });
+
+  it("finishes the stream early when the handler calls callback.done()", async () => {
+    const tracker = new FakeCallbackLifetimeTracker();
+    const dispatcher = new CallDispatcher(tracker);
+    let forwarded: Callback | undefined;
+    dispatcher.registerCallbackHandler("cmd", (callback) => {
+      forwarded = callback;
+      callback("first");
+      callback.done();
+    });
+
+    const callback = vi.fn();
+    const pending = dispatcher.dispatch("cmd", callback);
+
+    await expect(pending).resolves.toBeUndefined();
+    expect(callback).toHaveBeenCalledWith("first");
+    expect(tracker.pendingCount).toBe(0);
+
+    forwarded!("late");
+    forwarded!.done();
+    expect(callback).toHaveBeenCalledTimes(1);
+  });
+
+  it("ignores callback.done() after the stream already failed", async () => {
+    const tracker = new FakeCallbackLifetimeTracker();
+    const dispatcher = new CallDispatcher(tracker);
+    let forwarded: Callback | undefined;
+    dispatcher.registerCallbackHandler("boom", (callback) => {
+      forwarded = callback;
+      throw new Error("boom");
+    });
+
+    const pending = dispatcher.dispatch("boom", vi.fn());
+    await expect(pending).rejects.toThrow("boom");
+    expect(tracker.pendingCount).toBe(0);
+
+    expect(() => forwarded!.done()).not.toThrow();
+  });
+
+  it("rejects and stops forwarding when an asynchronous handler rejects", async () => {
+    const tracker = new FakeCallbackLifetimeTracker();
+    const dispatcher = new CallDispatcher(tracker);
+    let forwarded: ((...args: unknown[]) => void) | undefined;
+    dispatcher.registerCallbackHandler("boom", async (callback) => {
+      forwarded = callback;
+      await Promise.resolve();
+      throw new Error("stream failed");
+    });
+
+    const callback = vi.fn();
+    const pending = dispatcher.dispatch("boom", callback);
+    await expect(pending).rejects.toThrow("stream failed");
+    expect(tracker.pendingCount).toBe(0);
+
+    forwarded!("late");
+    expect(callback).not.toHaveBeenCalled();
+  });
+
+  it("rejects and unregisters when a callback handler throws synchronously", async () => {
+    const tracker = new FakeCallbackLifetimeTracker();
+    const dispatcher = new CallDispatcher(tracker);
+    dispatcher.registerCallbackHandler("boom", () => {
+      throw new Error("sync failed");
+    });
+
+    const pending = dispatcher.dispatch("boom", vi.fn());
+    await expect(pending).rejects.toThrow("sync failed");
+    expect(tracker.pendingCount).toBe(0);
+  });
+
+  it("reports whether a command has a callback handler", () => {
+    const dispatcher = new CallDispatcher(new FakeCallbackLifetimeTracker());
+    expect(dispatcher.hasCallbackHandler("missing")).toBe(false);
+    dispatcher.registerHandler("plain", () => undefined);
+    expect(dispatcher.hasCallbackHandler("plain")).toBe(false);
+    dispatcher.registerCallbackHandler("cb", () => undefined);
+    expect(dispatcher.hasCallbackHandler("cb")).toBe(true);
   });
 
   it("propagates errors thrown by handlers", async () => {

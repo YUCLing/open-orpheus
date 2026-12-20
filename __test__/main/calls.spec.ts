@@ -30,7 +30,7 @@ describe("registerCallbackHandler", () => {
     });
 
     const callback = vi.fn();
-    await dispatcher.dispatch("test.stream", callback, "a", "b");
+    void dispatcher.dispatch("test.stream", callback, "a", "b");
 
     expect(callback).toHaveBeenNthCalledWith(1, "a");
     expect(callback).toHaveBeenNthCalledWith(2, "b");

@@ -15,6 +15,7 @@ import {
   load as preloadRegistry,
   realm as preloadRealm,
 } from "virtual:open-orpheus/registry/preload";
+import { CHANNEL_CALL } from "@shared/channel";
 
 async function getSCFonts(): Promise<string[]> {
   const fonts = (await ipcRenderer.invoke("fonts.getSCFonts")) as string[];
@@ -25,7 +26,7 @@ async function getSCFonts(): Promise<string[]> {
 const mainWorldInterface = {
   getSCFonts,
   fireNativeCall,
-  dragWindow: () => ipcRenderer.invoke("channel.call", "winhelper.dragWindow"),
+  dragWindow: () => ipcRenderer.invoke(CHANNEL_CALL, "winhelper.dragWindow"),
 };
 
 LOGGER.debug({ channel }, "Installing main-world patches");

@@ -7,6 +7,7 @@ import { ManagedWindow } from "../window";
 import { sendIfAlive } from "../util/send";
 import { isAppUrl } from "../util/url";
 import { playbackController, playId } from "../mediaSession";
+import { CHANNEL_CALL } from "@shared/channel";
 
 export default class DesktopPetWindow extends ManagedWindow {
   constructor(url: string, size?: { width: number; height: number }, topmost = true) {
@@ -41,7 +42,7 @@ export default class DesktopPetWindow extends ManagedWindow {
     wnd.on("show", () => {
       if (timeupdateUnsub) timeupdateUnsub();
       timeupdateUnsub = playbackController.on("timeupdate", ({ data }) => {
-        sendIfAlive(wnd, "channel.call", "audioplayer.onPlayProgress", playId, data, 1);
+        sendIfAlive(wnd, CHANNEL_CALL, "audioplayer.onPlayProgress", playId, data, 1);
       });
     });
     wnd.on("hide", () => {
@@ -89,6 +90,6 @@ export default class DesktopPetWindow extends ManagedWindow {
       y = dip.y;
     }
 
-    sendIfAlive(this.window, "channel.call", "desktoppet.onMouseEvent", { type, x, y, px, py });
+    sendIfAlive(this.window, CHANNEL_CALL, "desktoppet.onMouseEvent", { type, x, y, px, py });
   }
 }

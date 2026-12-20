@@ -28,6 +28,7 @@ import { registerInputRegionHandlers } from "../bridge/modules/inputRegion";
 import { registerLyricsHandlers } from "../bridge/modules/lyrics";
 import { registerSettingsHandlers } from "../bridge/modules/stores";
 import { events as settingsEvents, kv as settings } from "../settings";
+import { CHANNEL_CALL } from "@shared/channel";
 
 export const lyricsStyle: LyricsStyle = {
   font: {
@@ -84,7 +85,7 @@ export function updateLyricsPlayInfo(info: DesktopLyricsPlayInfo | null) {
 }
 
 function performAction(action: string) {
-  sendIfAlive(mainWindow, "channel.call", "player.ondesktoplyricaction", action);
+  sendIfAlive(mainWindow, CHANNEL_CALL, "player.ondesktoplyricaction", action);
 }
 
 const desktopLyricsWindowOptions = {
@@ -136,7 +137,7 @@ function setupDesktopLyricsWindow(wnd: BrowserWindow): BrowserWindow {
         const scrCursor = screen.getCursorScreenPoint();
         [x, y] = [scrCursor.x, scrCursor.y];
       }
-      sendIfAlive(mainWindow, "channel.call", "player.ondesktopmousewheel", modifier, delta, x, y);
+      sendIfAlive(mainWindow, CHANNEL_CALL, "player.ondesktopmousewheel", modifier, delta, x, y);
     },
     changeOrientation: async () => {
       if (wnd.isDestroyed()) return;

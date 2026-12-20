@@ -14,6 +14,7 @@ import { normalizePath } from "../util/path";
 import { sendIfAlive } from "../util/send";
 import { toError } from "@shared/util";
 import { commentToID3Json, commentToID3Metadata } from "../id3";
+import { CHANNEL_CALL } from "@shared/channel";
 
 type MusicLibraries = "<mymusic>" | "<download>" | "<windowsmedia>" | "<itunes>" | string;
 
@@ -156,7 +157,7 @@ registerCallHandler<[string, string[]], [boolean]>(
   async (event, taskId, sql) => {
     try {
       const result = await musicLibraryDb.executeSqls(sql);
-      sendIfAlive(event.sender, "channel.call", "musiclibrary.onexecsql", {
+      sendIfAlive(event.sender, CHANNEL_CALL, "musiclibrary.onexecsql", {
         error: 0,
         id: taskId,
         reason: "",
@@ -165,7 +166,7 @@ registerCallHandler<[string, string[]], [boolean]>(
       });
     } catch (error) {
       LOGGER.error({ sql }, "Error executing music library SQL: %s", error);
-      sendIfAlive(event.sender, "channel.call", "musiclibrary.onexecsql", {
+      sendIfAlive(event.sender, CHANNEL_CALL, "musiclibrary.onexecsql", {
         error: 1,
         id: taskId,
         reason: "",
@@ -209,7 +210,7 @@ registerCallHandler<[MusicLibraries], void>("musiclibrary.observeLibrary", (even
               "Failed to refresh music metadata in library"
             );
         }
-        sendIfAlive(event.sender, "channel.call", "musiclibrary.onobserveLibrary", {
+        sendIfAlive(event.sender, CHANNEL_CALL, "musiclibrary.onobserveLibrary", {
           library: lib,
         });
       }
@@ -239,7 +240,7 @@ registerCallHandler<[MusicLibraries, number], [boolean]>(
       try {
         const libPath = getLibraryPath(library);
         if (!libPath || !(await fileExists(libPath))) {
-          sendIfAlive(event.sender, "channel.call", "musiclibrary.onaddend", {
+          sendIfAlive(event.sender, CHANNEL_CALL, "musiclibrary.onaddend", {
             dirs: undefined,
             library,
             reason: "",
@@ -301,7 +302,7 @@ registerCallHandler<[MusicLibraries, number], [boolean]>(
             if (processed % 10 === 0) {
               sendIfAlive(
                 event.sender,
-                "channel.call",
+                CHANNEL_CALL,
                 "musiclibrary.onaddprogress",
                 library,
                 processed
@@ -322,7 +323,7 @@ registerCallHandler<[MusicLibraries, number], [boolean]>(
         }
 
         LOGGER.info({ library, processed, stale: existingMap.size }, "Music library scan finished");
-        sendIfAlive(event.sender, "channel.call", "musiclibrary.onaddend", {
+        sendIfAlive(event.sender, CHANNEL_CALL, "musiclibrary.onaddend", {
           dirs: [libPath],
           library,
           reason: "",
@@ -330,7 +331,7 @@ registerCallHandler<[MusicLibraries, number], [boolean]>(
         });
       } catch (err) {
         LOGGER.error({ err: toError(err) }, "Failed to add music library");
-        sendIfAlive(event.sender, "channel.call", "musiclibrary.onaddend", {
+        sendIfAlive(event.sender, CHANNEL_CALL, "musiclibrary.onaddend", {
           dirs: undefined,
           library,
           reason: toError(err).message,
@@ -352,7 +353,7 @@ registerCallHandler<[string], [boolean]>("musiclibrary.removeLibrary", (event, l
       LOGGER.error({ library, err: toError(err) }, "Failed to delete tracks from library");
     }
     LOGGER.info({ library }, "Music library removed");
-    sendIfAlive(event.sender, "channel.call", "musiclibrary.onremovelibrary", library);
+    sendIfAlive(event.sender, CHANNEL_CALL, "musiclibrary.onremovelibrary", library);
   })();
   return [true];
 });
@@ -367,7 +368,7 @@ registerCallHandler<[string, string, boolean], void>(
 
         const id3String = commentToID3Json(taggedFile.comment) ?? undefined;
 
-        sendIfAlive(event.sender, "channel.call", "musiclibrary.onreadmusicinfo", taskId, path, 0, {
+        sendIfAlive(event.sender, CHANNEL_CALL, "musiclibrary.onreadmusicinfo", taskId, path, 0, {
           album: taggedFile.album,
           artist: taggedFile.artist,
           audiomd5: "",
@@ -382,7 +383,7 @@ registerCallHandler<[string, string, boolean], void>(
       } catch (err) {
         sendIfAlive(
           event.sender,
-          "channel.call",
+          CHANNEL_CALL,
           "musiclibrary.onreadmusicinfo",
           taskId,
           path,

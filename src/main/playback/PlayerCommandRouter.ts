@@ -7,6 +7,7 @@ import { PlayerCommandEvents } from "./adapters/MediaSessionAdapter";
 import { modeForLoopStatus, modeForShuffle } from "./modes";
 import type PlaybackController from "./PlaybackController";
 import { PlaybackStatus } from "./types";
+import { CHANNEL_CALL } from "@shared/channel";
 
 /**
  * How long an unconfirmed toggle is honoured before the backlog is dropped.
@@ -239,6 +240,6 @@ export default class PlayerCommandRouter {
   }
 
   private sendHotkey(name: string): void {
-    sendIfAlive(mainWindow, "channel.call", "winhelper.onHotkey", name, true);
+    sendIfAlive(mainWindow, CHANNEL_CALL, "winhelper.onHotkey", name, true);
   }
 }

@@ -7,6 +7,7 @@ import { isAppUrl } from "../util/url";
 import DesktopPetWindow from "../windows/desktop-pet";
 import { ManagedWindow } from "../window";
 import AppMenu from "../menu";
+import { CHANNEL_CALL } from "@shared/channel";
 
 let desktopPetWindow: DesktopPetWindow | null = null;
 
@@ -66,7 +67,7 @@ registerCallHandler<
   const managed = ManagedWindow.fromBrowserWindow(wnd);
   if (!managed) return;
   const onClick = (itemId: string | null) => {
-    sendIfAlive(event.sender, "channel.call", "winhelper.onmenuclick", itemId, 0);
+    sendIfAlive(event.sender, CHANNEL_CALL, "winhelper.onmenuclick", itemId, 0);
   };
   const menu = new AppMenu(param.content);
   managed.setMenu(menu);

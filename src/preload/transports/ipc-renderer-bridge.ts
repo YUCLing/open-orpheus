@@ -9,12 +9,7 @@ import type { Bridge, BridgeInfo } from "@shared/bridge/hub";
 import type { Realm } from "@shared/bridge/realm";
 import type { Frame } from "@shared/bridge/protocol";
 
-function createSessionId(): string {
-  const crypto = globalThis.crypto as Crypto | undefined;
-  return (
-    crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`
-  );
-}
+import { createSessionId } from "../session";
 
 export class IpcRendererBridge implements Bridge<Realm> {
   readonly info: BridgeInfo<Realm> = {

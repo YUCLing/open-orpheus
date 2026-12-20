@@ -14,6 +14,7 @@ import {
 } from "@main/network/types";
 import { DEFAULT_RETRY_COUNT, executeNetworkRequest } from "@main/network/handler";
 import { networkInterceptorPipeline } from "@main/network/interceptor";
+import { CHANNEL_CALL } from "@shared/channel";
 
 const globalStats: GlobalStats = { globalSucCount: 0, globalFailCount: 0 };
 const aegis = new XeapiAegis();
@@ -90,12 +91,12 @@ registerCallHandler<[AegisInitConfig], [{ errorCode: number }]>(
   (event, config) => [
     aegis.init(config ?? {}, {
       onEncryptStateChange: (state: AegisEncryptState, reason: string) => {
-        sendIfAlive(event.sender, "channel.call", "network.onEncryptStateChange", state, reason);
+        sendIfAlive(event.sender, CHANNEL_CALL, "network.onEncryptStateChange", state, reason);
       },
       onRequestPublicKey: (request) => {
         sendIfAlive(
           event.sender,
-          "channel.call",
+          CHANNEL_CALL,
           "network.onRequestAegisPublicKey",
           request.currentKeyVersion,
           request.requestType,

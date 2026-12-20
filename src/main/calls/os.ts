@@ -19,6 +19,7 @@ import {
   setScheduledShutdown,
 } from "../shutdown";
 import { getDisplayUniqueId } from "@main/util/display";
+import { CHANNEL_CALL } from "@shared/channel";
 
 registerCallHandler<[string], [boolean]>("os.isFileExist", async (event, path) => {
   const filePath = isAbsolute(path) ? normalizePath(path) : sanitizeRelativePath("data", path);
@@ -38,7 +39,7 @@ registerCallHandler<[], void>("os.getDeviceInfo", (event) => {
   const mainWindow = BrowserWindow.fromWebContents(event.sender);
   if (!mainWindow) return;
 
-  sendIfAlive(event.sender, "channel.call", "os.onGetDeviceInfo", {
+  sendIfAlive(event.sender, CHANNEL_CALL, "os.onGetDeviceInfo", {
     app_platform: process.arch === "x64" ? "64" : "32",
     computername: os.hostname(),
     cpu: os.cpus()[0].model,

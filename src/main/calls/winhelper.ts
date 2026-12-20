@@ -21,6 +21,7 @@ import { LifecycleState, setLifecycleState } from "../lifecycle";
 import { isX11 } from "../util/platform";
 import showManageWindow from "../windows/manage";
 import MusicDesktopWindow from "../windows/music-desktop";
+import { CHANNEL_CALL } from "@shared/channel";
 
 function shouldApplyScaleFactor() {
   return os.platform() !== "linux" || isX11();
@@ -272,7 +273,7 @@ registerCallHandler<[string, string[], boolean, { id: string }], void>(
     if (!isGlobal) {
       sendIfAlive(
         event.sender,
-        "channel.call",
+        CHANNEL_CALL,
         "winhelper.onRegisterHotkeyResult",
         name,
         isGlobal,
@@ -282,7 +283,7 @@ registerCallHandler<[string, string[], boolean, { id: string }], void>(
       return;
     }
     const success = registerGlobalShortcut(name, keys, () => {
-      sendIfAlive(event.sender, "channel.call", "winhelper.onHotkey", name, isGlobal);
+      sendIfAlive(event.sender, CHANNEL_CALL, "winhelper.onHotkey", name, isGlobal);
     });
     if (success) {
       LOGGER.debug({ name }, "Global hotkey registered");
@@ -291,7 +292,7 @@ registerCallHandler<[string, string[], boolean, { id: string }], void>(
     }
     sendIfAlive(
       event.sender,
-      "channel.call",
+      CHANNEL_CALL,
       "winhelper.onRegisterHotkeyResult",
       name,
       isGlobal,
@@ -307,7 +308,7 @@ registerCallHandler<[string, string[], boolean, { id: string }], void>(
     if (!isGlobal) {
       sendIfAlive(
         event.sender,
-        "channel.call",
+        CHANNEL_CALL,
         "winhelper.onUnregisterHotkeyResult",
         name,
         isGlobal,
@@ -320,7 +321,7 @@ registerCallHandler<[string, string[], boolean, { id: string }], void>(
     LOGGER.debug({ name }, "Global hotkey unregistered");
     sendIfAlive(
       event.sender,
-      "channel.call",
+      CHANNEL_CALL,
       "winhelper.onUnregisterHotkeyResult",
       name,
       isGlobal,
@@ -404,10 +405,10 @@ registerCallHandler<MenuRequest, void>("winhelper.popupMenu", async (event, data
       showManageWindow();
       return;
     } else if (itemId === "openOrpheus.showMainWindow") {
-      sendIfAlive(event.sender, "channel.call", "trayicon.onclick");
+      sendIfAlive(event.sender, CHANNEL_CALL, "trayicon.onclick");
       return;
     }
-    sendIfAlive(event.sender, "channel.call", "winhelper.onmenuclick", itemId, id);
+    sendIfAlive(event.sender, CHANNEL_CALL, "winhelper.onmenuclick", itemId, id);
   };
   const menu = new AppMenu(parsedMenuData.content);
   managed.setMenu(menu);
