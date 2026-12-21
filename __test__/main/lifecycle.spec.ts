@@ -462,6 +462,26 @@ describe("shutdown tasks", () => {
 
     expect(order).toEqual(["task", "flush"]);
   });
+
+  it("waits for the async log flush before continuing shutdown", async () => {
+    const order: string[] = [];
+    const lifecycle = await freshLifecycle();
+    hoisted.flushLogs.mockImplementation(async () => {
+      order.push("flush-start");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      order.push("flush-end");
+    });
+    lifecycle.registerShutdownFinalizer({
+      name: "after-flush",
+      run: () => {
+        order.push("finalizer");
+      },
+    });
+
+    await quit();
+
+    expect(order).toEqual(["flush-start", "flush-end", "finalizer"]);
+  });
 });
 
 // Finalizers exist because a task can be skipped once the deadline is reached,

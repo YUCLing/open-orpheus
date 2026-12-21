@@ -34,9 +34,15 @@ export const REALMS = {
     displayName: "Main",
     scan: {
       entries: ["src/main.ts"],
-      excludedPrefixes: ["main/plugin/", "preload/", "shared/plugin/runtime-state", "worklets/"],
+      excludedPrefixes: [
+        "main/plugin/",
+        "main/logger/",
+        "preload/",
+        "shared/plugin/runtime-state",
+        "worklets/",
+      ],
       excludedFiles: ["main"],
-      hardcoded: [],
+      hardcoded: [{ key: "@main/logger", file: "main/logger/index.ts" }],
     },
     pluginEntry: {
       metadataKey: "main",

@@ -54,6 +54,7 @@ describe("settings keys", () => {
     // so the list is pinned here rather than only in `keys.ts`.
     expect(new Set(Object.values(SETTINGS)).size).toBe(Object.values(SETTINGS).length);
     expect(Object.values(SETTINGS).sort()).toEqual([
+      "app.logToFile",
       "audio.currentDevice",
       "desktopLyrics.interpolatedLyricLine",
       "desktopLyrics.opacity",

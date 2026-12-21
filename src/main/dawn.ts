@@ -41,6 +41,22 @@ let refererUrl: string | null = null;
 const pendingBundles: { filename: string; data: Buffer }[] = [];
 let uploadInProgress = false;
 
+// Collapse repeated identical upload failures: the first failure is logged,
+// later ones within the interval only bump `suppressed` (issue #486).
+const uploadFailureLogs = new Map<string, { reportedAt: number; suppressed: number }>();
+const UPLOAD_FAILURE_LOG_INTERVAL = 60_000;
+
+function reportUploadFailure(key: string, fields: Record<string, unknown>, message: string): void {
+  const now = Date.now();
+  const previous = uploadFailureLogs.get(key);
+  if (previous && now - previous.reportedAt < UPLOAD_FAILURE_LOG_INTERVAL) {
+    previous.suppressed++;
+    return;
+  }
+  LOGGER.error({ ...fields, suppressed: previous?.suppressed ?? 0 }, message);
+  uploadFailureLogs.set(key, { reportedAt: now, suppressed: 0 });
+}
+
 // ── Entry Formatting ──
 // Per-entry format: time + '\x01' + action + '\x01' + JSON(data)
 // Records are concatenated directly with no separator.
@@ -217,7 +233,11 @@ async function uploadBundles(): Promise<void> {
         });
 
         if (r.statusCode !== 200) {
-          LOGGER.error({ filename, statusCode: r.statusCode }, `Upload failed`);
+          reportUploadFailure(
+            `status:${r.statusCode}`,
+            { filename, statusCode: r.statusCode },
+            "Upload failed"
+          );
           continue;
         }
 
@@ -225,7 +245,7 @@ async function uploadBundles(): Promise<void> {
         try {
           res = JSON.parse(r.body);
         } catch {
-          LOGGER.error({ filename }, `Upload unparseable response`);
+          reportUploadFailure("unparseable", { filename }, "Upload unparseable response");
           continue;
         }
 
@@ -233,10 +253,20 @@ async function uploadBundles(): Promise<void> {
           pendingBundles.splice(i, 1);
           i--; // compensate for removed element
         } else {
-          LOGGER.error({ filename, response: res }, `Upload rejected`);
+          reportUploadFailure(
+            `rejected:${String(res.code)}`,
+            { filename, responseCode: res.code },
+            "Upload rejected"
+          );
         }
       } catch (e) {
-        LOGGER.error({ filename, err: toError(e) }, `Upload error`);
+        const error = toError(e);
+        const code = (error as { code?: unknown }).code;
+        reportUploadFailure(
+          `error:${typeof code === "string" ? code : error.message}`,
+          { filename, err: error },
+          "Upload error"
+        );
       }
     }
   } finally {

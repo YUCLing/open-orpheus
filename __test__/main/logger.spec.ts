@@ -16,10 +16,30 @@ type TransportTarget = {
   options?: Record<string, unknown>;
 };
 
+type TransportPipeline = {
+  level?: string;
+  pipeline: TransportTarget[];
+};
+
 const hoisted = vi.hoisted(() => ({
-  transportTargets: [] as TransportTarget[],
-  loggerOptions: [] as Array<{ level?: string }>,
+  transportTargets: [] as (TransportTarget | TransportPipeline)[],
+  loggerOptions: [] as Array<{
+    level?: string;
+    redact?: { paths?: string[]; censor?: string };
+    serializers?: Record<string, unknown>;
+  }>,
   flushSync: vi.fn(),
+  end: vi.fn(),
+  stream: null as {
+    flushSync: ReturnType<typeof vi.fn>;
+    end: ReturnType<typeof vi.fn>;
+    addListener: ReturnType<typeof vi.fn>;
+    once: ReturnType<typeof vi.fn>;
+    ref: ReturnType<typeof vi.fn>;
+    unref: ReturnType<typeof vi.fn>;
+    closed: boolean;
+    destroyed: boolean;
+  } | null,
   log: vi.fn(),
 }));
 
@@ -45,9 +65,20 @@ vi.mock("pino", () => {
 
   return {
     default: Object.assign(pino, {
+      stdSerializers: { err: (value: unknown) => value },
       transport: vi.fn((options: { targets: TransportTarget[] }) => {
         hoisted.transportTargets.push(...options.targets);
-        return { flushSync: hoisted.flushSync, addListener: vi.fn() };
+        hoisted.stream = {
+          flushSync: hoisted.flushSync,
+          end: hoisted.end,
+          addListener: vi.fn(),
+          once: vi.fn(),
+          ref: vi.fn(),
+          unref: vi.fn(),
+          closed: false,
+          destroyed: false,
+        };
+        return hoisted.stream;
       }),
     }),
   };
@@ -94,11 +125,19 @@ function clearLoggerEnv(): void {
  * targets it handed to `pino.transport` and the options it handed to pino.
  */
 async function importLogger(): Promise<{
-  targets: TransportTarget[];
-  options: { level?: string } | undefined;
+  targets: (TransportTarget | TransportPipeline)[];
+  options:
+    | {
+        level?: string;
+        redact?: { paths?: string[]; censor?: string };
+        serializers?: Record<string, unknown>;
+      }
+    | undefined;
 }> {
   hoisted.transportTargets.length = 0;
   hoisted.loggerOptions.length = 0;
+  hoisted.flushSync.mockClear();
+  hoisted.end.mockClear();
   hoisted.log.mockClear();
   // Each import must start from a clean module registry: the target list is
   // built once, at import time.
@@ -126,15 +165,22 @@ describe("log transport", () => {
   it("writes JSON to the file and stdout by default", async () => {
     const { targets, options } = await importLogger();
 
-    expect(options).toEqual({ level: "info" });
+    expect(options).toEqual(expect.objectContaining({ level: "info" }));
     expect(targets).toHaveLength(2);
     expect(targets[0]).toMatchObject({
-      target: "pino/file",
       level: "info",
-      options: {
-        destination: join(logDir, "latest.ndjson"),
-        mkdir: true,
-      },
+      pipeline: [
+        {
+          target: "open-orpheus/app-log-filter",
+        },
+        {
+          target: "open-orpheus/file-rolling",
+          options: {
+            logDir,
+            latestName: "latest.ndjson",
+          },
+        },
+      ],
     });
     expect(targets[1]).toEqual({
       target: "pino/file",
@@ -149,14 +195,10 @@ describe("log transport", () => {
     const { targets } = await importLogger();
 
     expect(targets).toHaveLength(2);
-    expect(targets[1]).toMatchObject({
-      target: "pino-pretty",
-      level: "info",
-      options: {},
-    });
+    expect(targets[1]).toMatchObject({ target: "pino-pretty", level: "info", options: {} });
     // Pretty output goes to stdout implicitly, so the module must not also
     // open stdout as a raw file destination.
-    expect(targets.some((t) => t.options?.destination === 1)).toBe(false);
+    expect(targets.some((t) => !("pipeline" in t) && t.options?.destination === 1)).toBe(false);
   });
 
   it("prettifies when OPEN_ORPHEUS_LOG_FORMAT=pretty", async () => {
@@ -164,7 +206,7 @@ describe("log transport", () => {
 
     const { targets } = await importLogger();
 
-    expect(targets[1].target).toBe("pino-pretty");
+    expect((targets[1] as TransportTarget).target).toBe("pino-pretty");
   });
 
   it("forces JSON when OPEN_ORPHEUS_LOG_FORMAT=json even on a TTY", async () => {
@@ -185,7 +227,7 @@ describe("log transport", () => {
 
     const { targets } = await importLogger();
 
-    expect(targets[1].target).toBe("pino/file");
+    expect((targets[1] as TransportTarget).target).toBe("pino/file");
     expect(hoisted.log).toHaveBeenCalledWith(
       {
         variable: "OPEN_ORPHEUS_LOG_FORMAT",
@@ -215,7 +257,7 @@ describe("log levels", () => {
 
     const { targets, options } = await importLogger();
 
-    expect(options).toEqual({ level: "debug" });
+    expect(options).toEqual(expect.objectContaining({ level: "debug" }));
     expect(targets.map((target) => target.level)).toEqual(["debug", "debug"]);
   });
 
@@ -228,8 +270,14 @@ describe("log levels", () => {
 
     // The base logger must allow the most verbose sink, then each target
     // filters its own records.
-    expect(options).toEqual({ level: "debug" });
-    expect(targets[0]).toMatchObject({ target: "pino/file", level: "debug" });
+    expect(options).toEqual(expect.objectContaining({ level: "debug" }));
+    expect(targets[0]).toMatchObject({
+      level: "debug",
+      pipeline: [
+        { target: "open-orpheus/app-log-filter" },
+        { target: "open-orpheus/file-rolling" },
+      ],
+    });
     expect(targets[1]).toMatchObject({ target: "pino/file", level: "warn" });
   });
 
@@ -239,9 +287,9 @@ describe("log levels", () => {
 
     const { targets, options } = await importLogger();
 
-    expect(options).toEqual({ level: "debug" });
+    expect(options).toEqual(expect.objectContaining({ level: "debug" }));
     expect(targets).toHaveLength(1);
-    expect(targets[0]).toMatchObject({ target: "pino/file", level: "debug" });
+    expect(targets[0]).toMatchObject({ level: "debug" });
   });
 
   it("disables the console sink with a silent console level", async () => {
@@ -250,9 +298,9 @@ describe("log levels", () => {
 
     const { targets, options } = await importLogger();
 
-    expect(options).toEqual({ level: "debug" });
+    expect(options).toEqual(expect.objectContaining({ level: "debug" }));
     expect(targets).toHaveLength(1);
-    expect(targets[0]).toMatchObject({ target: "pino/file", level: "debug" });
+    expect(targets[0]).toMatchObject({ level: "debug" });
   });
 
   it("disables the file sink with a silent file level", async () => {
@@ -261,7 +309,7 @@ describe("log levels", () => {
 
     const { targets, options } = await importLogger();
 
-    expect(options).toEqual({ level: "debug" });
+    expect(options).toEqual(expect.objectContaining({ level: "debug" }));
     expect(targets).toHaveLength(1);
     expect(targets[0]).toEqual({
       target: "pino/file",
@@ -275,7 +323,7 @@ describe("log levels", () => {
 
     const { targets, options } = await importLogger();
 
-    expect(options).toEqual({ level: "silent" });
+    expect(options).toEqual(expect.objectContaining({ level: "silent" }));
     expect(targets).toHaveLength(0);
   });
 
@@ -284,7 +332,7 @@ describe("log levels", () => {
 
     const { targets, options } = await importLogger();
 
-    expect(options).toEqual({ level: "info" });
+    expect(options).toEqual(expect.objectContaining({ level: "info" }));
     expect(targets.map((target) => target.level)).toEqual(["info", "info"]);
     expect(hoisted.log).toHaveBeenCalledWith(
       {
@@ -302,7 +350,7 @@ describe("log levels", () => {
 
     const { targets, options } = await importLogger();
 
-    expect(options).toEqual({ level: "debug" });
+    expect(options).toEqual(expect.objectContaining({ level: "debug" }));
     expect(targets.map((target) => target.level)).toEqual(["debug", "debug"]);
     expect(hoisted.log).toHaveBeenCalledWith(
       {
@@ -312,5 +360,47 @@ describe("log levels", () => {
       },
       "Invalid logger configuration value"
     );
+  });
+});
+
+describe("flushLogs", () => {
+  it("ends the transport and waits for its close event", async () => {
+    const { flushLogs } = await (async () => {
+      await importLogger();
+      return import("../../src/main/logger");
+    })();
+    const stream = hoisted.stream!;
+    const endReceivers: unknown[] = [];
+    hoisted.end.mockImplementation(function (this: unknown) {
+      endReceivers.push(this);
+    });
+    let closeListener: (() => void) | undefined;
+    stream.once.mockImplementation((event: string, listener: () => void) => {
+      if (event === "close") closeListener = listener;
+      return stream;
+    });
+
+    let settled = false;
+    const flushed = flushLogs().then(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    expect(hoisted.end).toHaveBeenCalledTimes(1);
+    // `ThreadStream.end()` relies on `this`; it must be called on the stream.
+    expect(endReceivers).toEqual([stream]);
+    expect(settled).toBe(false);
+
+    closeListener?.();
+    await flushed;
+    expect(settled).toBe(true);
+  });
+
+  it("is a no-op when no transport was created", async () => {
+    process.env.OPEN_ORPHEUS_LOG_LEVEL = "silent";
+    await importLogger();
+    const { flushLogs } = await import("../../src/main/logger");
+    await expect(flushLogs()).resolves.toBeUndefined();
+    expect(hoisted.end).not.toHaveBeenCalled();
+    expect(hoisted.flushSync).not.toHaveBeenCalled();
   });
 });

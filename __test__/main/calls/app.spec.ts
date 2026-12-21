@@ -315,3 +315,29 @@ describe("app.systemUIHint", () => {
     expect(callback).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("app.log", () => {
+  it("forwards the message of a small app log record", async () => {
+    const { dispatcher } = await freshModules();
+    await call(dispatcher!, "app.log", "[2026-12-21 10:00:00] 【playing】,hello");
+
+    expect(hoisted.logger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "app", module: "playing" }),
+      "hello"
+    );
+  });
+
+  it("forwards oversized payloads unchanged, without compaction", async () => {
+    const { dispatcher } = await freshModules();
+    hoisted.logger.info.mockClear();
+    const huge = "x".repeat(20_000);
+    await call(dispatcher!, "app.log", `[2026-12-21 10:00:00] 【state】,${huge}`);
+
+    expect(hoisted.logger.info).toHaveBeenCalledTimes(1);
+    expect(hoisted.logger.info.mock.calls[0]?.[0]).toMatchObject({
+      name: "app",
+      module: "state",
+    });
+    expect(hoisted.logger.info.mock.calls[0]?.[1]).toBe(huge);
+  });
+});
