@@ -161,6 +161,7 @@ app.on("ready", async () => {
       await m.initializeDatabases();
       await import("./main/settings").then((m) => m.initialize());
       await import("./main/userdata").then((m) => m.initialize());
+      await import("./main/startup/logging").then((m) => m.initializeLogSettings());
     });
 
     LOGGER.info("Databases and stores initialized");

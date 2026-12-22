@@ -185,7 +185,7 @@ export function registerShutdownFinalizer(finalizer: ShutdownFinalizer): void {
 async function flushLogBuffer(): Promise<void> {
   try {
     const { flushLogs } = await import("./logger");
-    flushLogs();
+    await flushLogs();
   } catch {
     // Best effort: logging must never keep the app from exiting.
   }

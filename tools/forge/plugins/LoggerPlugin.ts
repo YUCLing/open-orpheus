@@ -13,7 +13,7 @@ export interface LoggerPluginOptions {
   /**
    * Path of the logger module to import when a module uses the global
    * `LOGGER`. Accepts an absolute path or a path relative to the project
-   * root. Defaults to `src/main/logger.ts`.
+   * root. Defaults to `src/main/logger/index.ts`.
    *
    * The directory containing this module is also used as the base for the
    * per-file child logger names (e.g. `cache.ts` -> "cache",
@@ -63,9 +63,16 @@ export interface LoggerPluginOptions {
  * - References shadowed by a local `LOGGER` declaration in any enclosing scope.
  */
 export default function LoggerPlugin(options: LoggerPluginOptions = {}): Plugin {
-  const loggerPath = normalizePath(resolve(process.cwd(), options.logger ?? "src/main/logger.ts"));
+  const loggerPath = normalizePath(
+    resolve(process.cwd(), options.logger ?? "src/main/logger/index.ts")
+  );
   // Child logger names are the module path relative to the logger's directory.
-  const childNameBase = dirname(loggerPath);
+  // A folder logger (`logger/index.ts`) represents its parent directory, so
+  // modules keep the same names (`cache`, `audio/OnlineStreamer`, ...) as when
+  // the logger was a single file.
+  const loggerDir = dirname(loggerPath);
+  const folderLogger = basename(loggerPath) === "index.ts";
+  const childNameBase = folderLogger ? dirname(loggerDir) : loggerDir;
 
   return {
     name: "logger",
@@ -75,6 +82,8 @@ export default function LoggerPlugin(options: LoggerPluginOptions = {}): Plugin 
       // Cheap early exit before handing the code to the TypeScript parser.
       if (!code.includes(GLOBAL_NAME)) return null;
       if (id === loggerPath) return null;
+      // Never inject the global logger into the logger implementation itself.
+      if (folderLogger && id.startsWith(`${loggerDir}${sep}`)) return null;
 
       const inCallsFolder = isInCallsFolder(id, childNameBase);
       const references = findGlobalLoggerReferences(id, code);

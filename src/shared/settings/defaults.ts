@@ -9,6 +9,7 @@ import type { TrayClickBehavior, WindowLifecycle, WindowSizeLimitOverride } from
  * annotation) keeps the key and value types available for inference.
  */
 export const SETTINGS_DEFAULTS = {
+  [SETTINGS.kAppLogToFile]: false,
   [SETTINGS.kAudioCurrentDevice]: undefined as string | undefined,
   [SETTINGS.kDesktopLyricsInterpolatedLyricLine]: true,
   [SETTINGS.kDesktopLyricsOpacity]: 1,

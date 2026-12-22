@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { normalizePath, Plugin } from "vite";
 
+import { PROJECT_ROOT } from "../../shared/paths.js";
+
 /**
  * Vite plugin that provides Pino worker path overrides
  */
@@ -18,6 +20,10 @@ export default function PinoWorkerPlugin(): Plugin {
     "thread-stream-worker": path.join(threadStream, "lib/worker.js"),
     "pino-worker": path.join(pino, "lib/worker.js"),
     "pino/file": path.join(pino, "file.js"),
+    // File-only filter that drops `name: "app"` records when disabled.
+    "open-orpheus/app-log-filter": path.resolve(PROJECT_ROOT, "src/main/logger/app-log-filter.ts"),
+    // Rolling file sink used for the main process file log.
+    "open-orpheus/file-rolling": path.resolve(PROJECT_ROOT, "src/main/logger/rolling-transport.ts"),
   };
 
   // Transports to inject

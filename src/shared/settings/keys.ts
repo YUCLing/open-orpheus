@@ -7,6 +7,7 @@
  * greppable.
  */
 export const SETTINGS = {
+  kAppLogToFile: "app.logToFile",
   kAudioCurrentDevice: "audio.currentDevice",
   kDesktopLyricsInterpolatedLyricLine: "desktopLyrics.interpolatedLyricLine",
   kDesktopLyricsOpacity: "desktopLyrics.opacity",
