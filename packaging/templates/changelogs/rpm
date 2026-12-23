@@ -1,3 +1,10 @@
+* Wed Dec 23 2026 YUCLing <luotianyi@luotianyi.me> - 0.22.4-1
+- Fixed icon rendering issues on macOS.
+- Fixed missing AppArmor configuration.
+- Fixed local file playback not being able to associate with cloud resources.
+- Plugin configuration page now uses the default style.
+- Prevented log files from growing indefinitely.
+
 * Mon Dec 14 2026 YUCLing <luotianyi@luotianyi.me> - 0.22.3-1
 - Fixed incorrect file permissions in the RPM build files.
 - Fixed the customer service page failing to load.

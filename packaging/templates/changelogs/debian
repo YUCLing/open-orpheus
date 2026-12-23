@@ -1,3 +1,13 @@
+open-orpheus (0.22.4-1) unstable; urgency=medium
+
+  * Fixed icon rendering issues on macOS.
+  * Fixed missing AppArmor configuration.
+  * Fixed local file playback not being able to associate with cloud resources.
+  * Plugin configuration page now uses the default style.
+  * Prevented log files from growing indefinitely.
+
+ -- YUCLing <luotianyi@luotianyi.me>  Wed, 23 Dec 2026 00:00:00 +0000
+
 open-orpheus (0.22.3-1) unstable; urgency=medium
 
   * Fixed incorrect file permissions in the RPM build files.

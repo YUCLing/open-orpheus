@@ -81,6 +81,23 @@
   </screenshots>
 
   <releases>
+    <release version="0.22.4" date="2026-12-23">
+      <url type="details">https://github.com/YUCLing/open-orpheus/releases/tag/v0.22.4</url>
+      <description>
+        <ul>
+          <li>Fixed icon rendering issues on macOS.</li>
+          <li xml:lang="zh-CN">修复 macOS 下图标渲染问题。</li>
+          <li>Fixed missing AppArmor configuration.</li>
+          <li xml:lang="zh-CN">修复缺少 AppArmor 配置。</li>
+          <li>Fixed local file playback not being able to associate with cloud resources.</li>
+          <li xml:lang="zh-CN">修复本地文件播放无法与云端资源关联。</li>
+          <li>Plugin configuration page now uses the default style.</li>
+          <li xml:lang="zh-CN">插件配置界面使用默认样式。</li>
+          <li>Prevented log files from growing indefinitely.</li>
+          <li xml:lang="zh-CN">避免日志文件无限增大。</li>
+        </ul>
+      </description>
+    </release>
     <release version="0.22.3" date="2026-12-14">
       <url type="details">https://github.com/YUCLing/open-orpheus/releases/tag/v0.22.3</url>
       <description>
