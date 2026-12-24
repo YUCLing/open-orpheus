@@ -9,13 +9,19 @@ import "./preload/channel";
 import { fireNativeCall } from "./preload/channel";
 
 import "./preload/calls/index";
-import "./preload/playbackMode";
+import { installPlaybackModeIntegration } from "./preload/playbackMode";
+import { installReactHookRuntime } from "./preload/reactHook";
 import { installPreloadPlugins } from "./preload/plugin";
 import {
   load as preloadRegistry,
   realm as preloadRealm,
 } from "virtual:open-orpheus/registry/preload";
 import { CHANNEL_CALL } from "@shared/channel";
+
+// Install the React hook runtime synchronously, before page scripts can run.
+// Built-in consumers and plugin preloads register through it afterwards.
+installReactHookRuntime();
+installPlaybackModeIntegration();
 
 async function getSCFonts(): Promise<string[]> {
   const fonts = (await ipcRenderer.invoke("fonts.getSCFonts")) as string[];

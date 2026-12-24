@@ -9,7 +9,7 @@ const devtoolsPackageDir = dirname(require.resolve("react-devtools-core/package.
 const BACKEND_SOURCE_ID = "virtual:react-devtools-backend-source";
 
 /**
- * Embed the vendored backend source in the early preload, and copy the
+ * Embed the vendored backend source in the main build, and copy the
  * standalone frontend (with its chunks and worker) into `dist/assets`.
  */
 function reactDevtoolsAssets(): TsdownPlugin {
@@ -65,7 +65,6 @@ export default defineConfig([
     dts: false,
     clean: true,
     copy: ["metadata.json", { from: "src/frontend/index.html", to: "dist/frontend" }],
-    plugins: [reactDevtoolsAssets()],
     deps: {
       neverBundle: ["electron"],
     },
@@ -73,15 +72,12 @@ export default defineConfig([
       copyVendoredFrontend();
     },
   },
-  // The early preload runs in Electron's sandboxed preload context, where only
-  // `electron` may be required. Build it as its own self-contained bundle so no
-  // shared chunk can be emitted.
   {
     outDir: "dist",
     format: {
       cjs: {
         entry: {
-          "early/preload": "src/early-preload.ts",
+          "preload/index": "src/preload.ts",
         },
         outputOptions: {
           codeSplitting: false,

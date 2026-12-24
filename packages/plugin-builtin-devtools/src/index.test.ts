@@ -13,16 +13,11 @@ const mocks = vi.hoisted(() => ({
   windows: [] as FakeWindowEntry[],
   webContents: [] as FakeWebContents[],
   appListeners: new Map<string, (...args: unknown[]) => void>(),
-  ipcListeners: new Map<string, (event: FakeIpcEvent) => void>(),
+  portHandler: null as ((event: unknown) => unknown) | null,
+  ipcHandlers: new Map<string, (event: unknown) => unknown>(),
   defaultSession: null as FakeSession | null,
   otherSession: null as FakeSession | null,
 }));
-
-interface FakeIpcEvent {
-  sender: FakeWebContents;
-  senderFrame: unknown;
-  returnValue: unknown;
-}
 
 interface FakeSession {
   name: string;
@@ -36,11 +31,6 @@ interface FakeWebContents {
   session: FakeSession;
   url: string;
   destroyed: boolean;
-  ipc: {
-    listeners: Map<string, (event: { sender: unknown; senderFrame: unknown }) => void>;
-    on: ReturnType<typeof vi.fn>;
-    off: ReturnType<typeof vi.fn>;
-  };
   listeners: Map<string, (...args: unknown[]) => void>;
   reload: ReturnType<typeof vi.fn>;
   setWindowOpenHandler: ReturnType<typeof vi.fn>;
@@ -80,18 +70,7 @@ vi.mock("electron", () => {
 
   class FakeWebContentsImpl implements FakeWebContents {
     readonly id = nextWebContentsId++;
-    readonly mainFrame = {};
-    readonly ipc = {
-      listeners: new Map<string, (event: { sender: unknown; senderFrame: unknown }) => void>(),
-      on: vi.fn(
-        (channel: string, listener: (event: { sender: unknown; senderFrame: unknown }) => void) => {
-          this.ipc.listeners.set(channel, listener);
-        }
-      ),
-      off: vi.fn((channel: string) => {
-        this.ipc.listeners.delete(channel);
-      }),
-    };
+    readonly mainFrame: { url?: string } = {};
     readonly listeners = new Map<string, (...args: unknown[]) => void>();
     session: FakeSession = mocks.defaultSession!;
     url = "about:blank";
@@ -171,27 +150,33 @@ vi.mock("electron", () => {
         mocks.appListeners.delete(event);
       }),
     },
-    ipcMain: {
-      on: vi.fn((channel: string, listener: (event: FakeIpcEvent) => void) => {
-        mocks.ipcListeners.set(channel, listener);
-      }),
-      off: vi.fn((channel: string) => {
-        mocks.ipcListeners.delete(channel);
-      }),
-    },
     session: {
       get defaultSession() {
         return mocks.defaultSession!;
       },
     },
     shell: { openExternal: mocks.openExternal },
+    ipcMain: {
+      handle: vi.fn((channel: string, handler: (event: unknown) => unknown) => {
+        mocks.ipcHandlers.set(channel, handler);
+      }),
+      removeHandler: vi.fn((channel: string) => {
+        mocks.ipcHandlers.delete(channel);
+      }),
+    },
     webContents: {
       getAllWebContents: vi.fn(() => mocks.webContents.filter((contents) => !contents.destroyed)),
+      fromId: vi.fn((id: number) =>
+        mocks.webContents.find((contents) => contents.id === id && !contents.destroyed)
+      ),
     },
   };
 });
 
-import { DEVTOOLS_PORT_CHANNEL } from "./shared";
+vi.mock("virtual:react-devtools-backend-source", () => ({
+  default: "self.ReactDevToolsBackend = globalThis.__devtoolsBackend;",
+}));
+
 import { activate, deactivate } from "./index";
 
 function createSession(name: string): FakeSession {
@@ -222,20 +207,33 @@ function createWindowInApp(
   return entry;
 }
 
-async function activatePlugin(mainWindow: FakeWindow | null): Promise<void> {
+async function activatePlugin(): Promise<void> {
   const load = vi.fn(async (key: string) => {
     if (key === "@main/logger") return { default: { child: mocks.child } };
-    if (key === "@main/window/index") return { mainWindow };
     throw new Error(`unexpected registry key: ${key}`);
   });
   const runtime = { registry: { load } } as unknown as Parameters<typeof activate>[0];
   await activate(runtime);
 }
 
-function portRequest(contents: FakeWebContents, frame: unknown = contents.mainFrame): unknown {
-  const event: FakeIpcEvent = { sender: contents, senderFrame: frame, returnValue: null };
-  mocks.ipcListeners.get(DEVTOOLS_PORT_CHANNEL)?.(event);
-  return event.returnValue;
+function portHandlers(): (event: unknown) => unknown {
+  const handler = mocks.ipcHandlers.get("devtools.getPort");
+  if (!handler) throw new Error("missing port handler");
+  return handler;
+}
+
+function requestPort(contents: FakeWebContents, url: string = contents.url): unknown {
+  const mainFrame = contents.mainFrame as { url?: string };
+  mainFrame.url = url;
+  return portHandlers()({
+    senderFrame: mainFrame,
+    sender: {
+      ...contents,
+      id: contents.id,
+      mainFrame,
+      url,
+    },
+  });
 }
 
 function keyDown(
@@ -270,81 +268,89 @@ beforeEach(async () => {
   mocks.windows.length = 0;
   mocks.webContents.length = 0;
   mocks.appListeners.clear();
-  mocks.ipcListeners.clear();
+  mocks.ipcHandlers.clear();
   mocks.defaultSession = createSession("default");
   mocks.otherSession = createSession("open-orpheus");
   mocks.child.mockReturnValue(mocks.logger);
 });
 
-describe("built-in devtools plugin", () => {
-  it("registers one scoped default-session preload, tracks pages, and reloads only the main window", async () => {
+describe("built-in devtools plugin (main realm)", () => {
+  it("registers its port handler, tracks pages, and never reloads any window", async () => {
     const main = createWindow("orpheus://orpheus/pub/app.html");
     const other = createWindow("orpheus://orpheus/pub/subApp.html");
 
-    await activatePlugin(main.window);
+    await activatePlugin();
 
-    expect(mocks.defaultSession!.registerPreloadScript).toHaveBeenCalledTimes(1);
-    const registration = mocks.defaultSession!.registerPreloadScript.mock.calls[0][0] as {
-      type: string;
-      filePath: string;
-      includeGlobs: string[];
-    };
-    expect(registration.type).toBe("frame");
-    expect(registration.filePath).toMatch(/early[/\\]preload\.cjs$/);
-    expect(registration.includeGlobs).toEqual(["orpheus://orpheus/*"]);
+    expect(mocks.ipcHandlers.has("devtools.getPort")).toBe(true);
+    expect(mocks.defaultSession!.registerPreloadScript).not.toHaveBeenCalled();
     expect(mocks.otherSession!.registerPreloadScript).not.toHaveBeenCalled();
 
-    expect(main.window.webContents.reload).toHaveBeenCalledTimes(1);
+    expect(main.window.webContents.reload).not.toHaveBeenCalled();
     expect(other.window.webContents.reload).not.toHaveBeenCalled();
     expect(main.window.webContents.listeners.has("before-input-event")).toBe(true);
     expect(other.window.webContents.listeners.has("before-input-event")).toBe(true);
-    expect(mocks.ipcListeners.has(DEVTOOLS_PORT_CHANNEL)).toBe(true);
     expect(mocks.appListeners.has("web-contents-created")).toBe(true);
   });
 
-  it("succeeds without a main window and without any target pages", async () => {
-    await activatePlugin(null);
-    expect(mocks.defaultSession!.registerPreloadScript).toHaveBeenCalledTimes(1);
+  it("succeeds without any target pages", async () => {
+    await activatePlugin();
+    expect(mocks.ipcHandlers.has("devtools.getPort")).toBe(true);
   });
 
   it("returns a stable, distinct port for each default-session target page", async () => {
     const first = createWindow("orpheus://orpheus/pub/app.html");
     const second = createWindow("orpheus://orpheus/some/other/page?x=1");
 
-    await activatePlugin(first.window);
+    await activatePlugin();
 
-    const firstPort = portRequest(first.window.webContents);
+    const firstPort = requestPort(first.window.webContents);
     expect(typeof firstPort).toBe("number");
-    expect(portRequest(first.window.webContents)).toBe(firstPort);
+    expect(requestPort(first.window.webContents)).toBe(firstPort);
 
-    const secondPort = portRequest(second.window.webContents);
+    const secondPort = requestPort(second.window.webContents);
     expect(typeof secondPort).toBe("number");
     expect(secondPort).not.toBe(firstPort);
 
     first.window.webContents.destroy();
     const replacement = createWindow("orpheus://orpheus/another");
     mocks.appListeners.get("web-contents-created")?.({}, replacement.window.webContents);
-    const replacementPort = portRequest(replacement.window.webContents);
+    const replacementPort = requestPort(replacement.window.webContents);
     expect(replacementPort).not.toBe(secondPort);
     expect(replacementPort).not.toBe(firstPort);
   });
 
-  it("rejects port lookup from child frames, non-orpheus pages and non-default sessions", async () => {
+  it("resolves no port for non-orpheus pages, other sessions, subframes and missing windows", async () => {
     const target = createWindow("orpheus://orpheus/pub/app.html");
     const nonTarget = createWindow("https://music.163.com/");
     const otherSession = createWindow("orpheus://orpheus/pub/app.html", mocks.otherSession!);
 
-    await activatePlugin(target.window);
+    await activatePlugin();
 
-    expect(portRequest(target.window.webContents, {})).toBeNull();
-    expect(portRequest(nonTarget.window.webContents)).toBeNull();
-    expect(portRequest(otherSession.window.webContents)).toBeNull();
+    expect(requestPort(nonTarget.window.webContents)).toBeNull();
+    expect(requestPort(otherSession.window.webContents)).toBeNull();
+    expect(requestPort(target.window.webContents, "https://example.com/")).toBeNull();
+    expect(
+      portHandlers()({
+        senderFrame: { url: "orpheus://orpheus/pub/app.html" },
+        sender: {
+          id: target.window.webContents.id,
+          mainFrame: target.window.webContents.mainFrame,
+        },
+      })
+    ).toBeNull();
+    expect(
+      portHandlers()({
+        senderFrame: target.window.webContents.mainFrame,
+        sender: { id: 9999, mainFrame: target.window.webContents.mainFrame },
+      })
+    ).toBeNull();
+    expect(requestPort(target.window.webContents)).toEqual(expect.any(Number));
   });
 
   it("opens and focuses the paired DevTools window from Alt+F12 and CmdOrCtrl+Alt+Shift+I", async () => {
     const first = createWindow("orpheus://orpheus/pub/app.html");
     const second = createWindow("orpheus://orpheus/other");
-    await activatePlugin(first.window);
+    await activatePlugin();
 
     const prevent = vi.fn();
     const event = { preventDefault: prevent };
@@ -386,7 +392,7 @@ describe("built-in devtools plugin", () => {
   it("assigns each DevTools window its own port and pairs them independently", async () => {
     const first = createWindow("orpheus://orpheus/pub/app.html");
     const second = createWindow("orpheus://orpheus/other");
-    await activatePlugin(first.window);
+    await activatePlugin();
 
     first.window.webContents.emit(
       "before-input-event",
@@ -402,8 +408,8 @@ describe("built-in devtools plugin", () => {
     expect(mocks.windows).toHaveLength(4);
     const firstDevtools = mocks.windows[2];
     const secondDevtools = mocks.windows[3];
-    const firstPort = portRequest(first.window.webContents) as number;
-    const secondPort = portRequest(second.window.webContents) as number;
+    const firstPort = requestPort(first.window.webContents) as number;
+    const secondPort = requestPort(second.window.webContents) as number;
     expect(firstDevtools.options.webPreferences?.additionalArguments).toEqual([
       `--devtools-port=${firstPort}`,
     ]);
@@ -436,7 +442,7 @@ describe("built-in devtools plugin", () => {
   it("ignores non-orpheus pages and non-default sessions for shortcuts and tracking", async () => {
     const web = createWindow("https://music.163.com/");
     const otherSession = createWindow("orpheus://orpheus/pub/app.html", mocks.otherSession!);
-    await activatePlugin(null);
+    await activatePlugin();
 
     const prevent = vi.fn();
     web.window.webContents.emit(
@@ -475,7 +481,7 @@ describe("built-in devtools plugin", () => {
 
   it("closes the paired DevTools window when its page navigates away", async () => {
     const page = createWindow("orpheus://orpheus/pub/app.html");
-    await activatePlugin(page.window);
+    await activatePlugin();
     page.window.webContents.emit(
       "before-input-event",
       { preventDefault: vi.fn() },
@@ -488,10 +494,10 @@ describe("built-in devtools plugin", () => {
     expect(devtools.close).toHaveBeenCalledTimes(1);
   });
 
-  it("deactivates idempotently: closes all windows and unregisters the preload", async () => {
+  it("deactivates idempotently: closes all windows, releases ports and removes the handler", async () => {
     const first = createWindow("orpheus://orpheus/pub/app.html");
     const second = createWindow("orpheus://orpheus/other");
-    await activatePlugin(first.window);
+    await activatePlugin();
 
     first.window.webContents.emit(
       "before-input-event",
@@ -503,6 +509,8 @@ describe("built-in devtools plugin", () => {
       { preventDefault: vi.fn() },
       keyDown("F12", { alt: true })
     );
+    const firstPort = requestPort(first.window.webContents) as number;
+    const secondPort = requestPort(second.window.webContents) as number;
     const firstDevtools = mocks.windows[2].window;
     const secondDevtools = mocks.windows[3].window;
 
@@ -510,13 +518,16 @@ describe("built-in devtools plugin", () => {
 
     expect(firstDevtools.close).toHaveBeenCalledTimes(1);
     expect(secondDevtools.close).toHaveBeenCalledTimes(1);
-    expect(mocks.defaultSession!.unregisterPreloadScript).toHaveBeenCalledWith("preload-default");
-    expect(mocks.ipcListeners.has(DEVTOOLS_PORT_CHANNEL)).toBe(false);
+    expect(mocks.ipcHandlers.has("devtools.getPort")).toBe(false);
     expect(mocks.appListeners.has("web-contents-created")).toBe(false);
     expect(first.window.webContents.listeners.has("before-input-event")).toBe(false);
     expect(second.window.webContents.listeners.has("before-input-event")).toBe(false);
 
     await deactivate?.();
-    expect(mocks.defaultSession!.unregisterPreloadScript).toHaveBeenCalledTimes(1);
+
+    // Reactivating starts from the beginning of the port range again.
+    await activatePlugin();
+    expect(requestPort(first.window.webContents)).toBe(firstPort);
+    expect(requestPort(second.window.webContents)).toBe(secondPort);
   });
 });

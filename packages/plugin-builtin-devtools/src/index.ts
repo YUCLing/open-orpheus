@@ -3,21 +3,19 @@ import { fileURLToPath } from "node:url";
 
 import type { LoadedModule, PluginModule, PluginRuntime } from "@open-orpheus/plugin-api";
 import { BrowserWindow, app, ipcMain, session, shell, webContents } from "electron";
-import type { Event, IpcMainEvent, Input, WebContents } from "electron";
+import type { Event, Input, IpcMainInvokeEvent, WebContents } from "electron";
 
 import {
-  DEVTOOLS_PORT_ARG_PREFIX,
   DEVTOOLS_PORT_CHANNEL,
+  DEVTOOLS_PORT_ARG_PREFIX,
   isDevtoolsPort,
   isOrpheusPageUrl,
 } from "./shared";
 
 type Logger = LoadedModule<"@main/logger">["default"];
-type MainWindow = NonNullable<LoadedModule<"@main/window/index">["mainWindow"]>;
 
 /** Resources live next to this module in `dist/`. */
 const RESOURCE_ROOT = path.dirname(fileURLToPath(import.meta.url));
-const EARLY_PRELOAD_PATH = path.resolve(RESOURCE_ROOT, "..", "early", "preload.cjs");
 const FRONTEND_PRELOAD_PATH = path.resolve(RESOURCE_ROOT, "..", "frontend", "preload.cjs");
 const FRONTEND_HTML_PATH = path.resolve(RESOURCE_ROOT, "..", "frontend", "index.html");
 
@@ -33,9 +31,6 @@ interface TrackedWindow {
 }
 
 let logger: Logger | null = null;
-let mainWindow: MainWindow | null = null;
-/** The registered default-session preload, kept so deactivation can unregister it. */
-let preloadScriptId: string | null = null;
 /** Inspected windows, keyed by their WebContents id. */
 const trackedWindows = new Map<number, TrackedWindow>();
 /** WebContents of the React DevTools windows this plugin created. */
@@ -45,6 +40,7 @@ const leasedPorts = new Set<number>();
 let nextPortCandidate = PORT_RANGE_START;
 /** True synchronously while this plugin constructs a DevTools BrowserWindow. */
 let creatingDevtoolsWindow = false;
+let portHandlerRegistered = false;
 
 function isOpenShortcut(input: Input): boolean {
   if (input.type !== "keyDown") return false;
@@ -217,7 +213,6 @@ function openDevtoolsWindow(port: number): BrowserWindow {
 }
 
 function showDevToolsFor(target: WebContents): void {
-  logger?.info("Got React DevTools request");
   if (!isOrpheusPageWebContents(target)) return;
   const entry = ensureTrackedWindow(target);
   if (!entry) return;
@@ -233,17 +228,21 @@ function showDevToolsFor(target: WebContents): void {
   entry.devtoolsWindow = openDevtoolsWindow(port);
 }
 
-function onPortRequest(event: IpcMainEvent): void {
+function onPortRequest(event: IpcMainInvokeEvent): number | null {
   try {
-    if (event.sender.session !== session.defaultSession) return;
-    if (event.senderFrame !== event.sender.mainFrame) return;
-    if (!isOrpheusPageWebContents(event.sender)) return;
-    const entry = ensureTrackedWindow(event.sender);
-    if (!entry) return;
-    const port = ensurePort(entry);
-    if (isDevtoolsPort(port)) event.returnValue = port;
-  } catch {
-    // The sender may have been destroyed while handling the request.
+    const frame = event.senderFrame;
+    if (frame === null || frame !== event.sender.mainFrame) return null;
+    if (!isOrpheusPageUrl(frame.url)) return null;
+    const target = webContents.fromId(event.sender.id);
+    if (!target || !isDefaultSessionWebContents(target) || devtoolsWebContentsIds.has(target.id)) {
+      return null;
+    }
+    const entry = ensureTrackedWindow(target);
+    if (!entry) return null;
+    return ensurePort(entry);
+  } catch (error) {
+    logger?.warn({ err: error }, "Failed to resolve a DevTools backend port");
+    return null;
   }
 }
 
@@ -258,6 +257,10 @@ function onWebContentsCreated(_event: Event, target: WebContents): void {
 }
 
 function cleanupAll(): void {
+  if (portHandlerRegistered) {
+    portHandlerRegistered = false;
+    ipcMain.removeHandler(DEVTOOLS_PORT_CHANNEL);
+  }
   for (const entry of trackedWindows.values()) {
     detachTrackedWindow(entry);
   }
@@ -267,52 +270,22 @@ function cleanupAll(): void {
   nextPortCandidate = PORT_RANGE_START;
   creatingDevtoolsWindow = false;
 
-  if (preloadScriptId !== null) {
-    try {
-      session.defaultSession.unregisterPreloadScript(preloadScriptId);
-    } catch (error) {
-      logger?.warn({ err: error }, "Failed to unregister the React DevTools preload");
-    }
-    preloadScriptId = null;
-  }
-
-  try {
-    ipcMain.off(DEVTOOLS_PORT_CHANNEL, onPortRequest);
-  } catch {
-    // Already removed.
-  }
   try {
     app.off("web-contents-created", onWebContentsCreated);
   } catch {
     // Already removed.
   }
-  mainWindow = null;
 }
 
 export const activate: PluginModule["activate"] = async (runtime: PluginRuntime) => {
   logger = (await runtime.registry.load("@main/logger")).default.child({ plugin: "devtools" });
 
   try {
-    const windowModule = await runtime.registry.load("@main/window/index");
-    mainWindow = windowModule.mainWindow ?? null;
-  } catch (error) {
-    logger.warn(
-      { err: error },
-      "Main window module unavailable; DevTools will track windows dynamically"
-    );
-    mainWindow = null;
-  }
-
-  preloadScriptId = session.defaultSession.registerPreloadScript({
-    type: "frame",
-    filePath: EARLY_PRELOAD_PATH,
-    // Every top-level document served by `orpheus://orpheus`; the preload
-    // additionally checks that it runs in the top-level frame.
-    includeGlobs: ["orpheus://orpheus/*"],
-  });
-
-  try {
-    ipcMain.on(DEVTOOLS_PORT_CHANNEL, onPortRequest);
+    ipcMain.handle(DEVTOOLS_PORT_CHANNEL, (event) => {
+      const port = onPortRequest(event);
+      return isDevtoolsPort(port) ? port : null;
+    });
+    portHandlerRegistered = true;
     app.on("web-contents-created", onWebContentsCreated);
 
     for (const target of webContents.getAllWebContents()) {
@@ -320,20 +293,13 @@ export const activate: PluginModule["activate"] = async (runtime: PluginRuntime)
       if (devtoolsWebContentsIds.has(target.id)) continue;
       ensureTrackedWindow(target);
     }
-
-    // Only the main window is reloaded on activation. Other already-open
-    // orpheus pages are not disturbed; they receive the hook on their next
-    // reload or navigation.
-    if (mainWindow && isOrpheusPageWebContents(mainWindow.webContents)) {
-      mainWindow.webContents.reload();
-    }
   } catch (error) {
     cleanupAll();
     logger = null;
     throw error;
   }
 
-  logger.info("React DevTools preload registered for orpheus://orpheus pages");
+  logger.info("React DevTools main realm activated");
 };
 
 export const deactivate: PluginModule["deactivate"] = () => {

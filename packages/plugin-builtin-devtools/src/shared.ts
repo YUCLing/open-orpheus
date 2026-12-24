@@ -1,7 +1,10 @@
 /** Where the React DevTools frontend listens for backend connections. */
 export const DEVTOOLS_HOST = "127.0.0.1";
 
-/** Channel used by the early preload to obtain its window's backend port. */
+/** Registration id used by the DevTools consumer in the renderer shim. */
+export const DEVTOOLS_HOOK_ID = "io.github.yucling.devtools";
+
+/** Plugin-local IPC channel: preload realm asks its main realm for its port. */
 export const DEVTOOLS_PORT_CHANNEL = "devtools.getPort";
 
 /** Argument prefix used to pass the backend port to a DevTools window preload. */

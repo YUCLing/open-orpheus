@@ -210,7 +210,7 @@ function generateTypeOnly(sdk: TypeOnlySdkConfig): number {
   const unnameable = emitResult.diagnostics.filter((diagnostic) => diagnostic.code === 4023);
   if (unnameable.length > 0) throw new Error(formatDiagnostics(unnameable));
 
-  rewriteAliases(host);
+  rewriteAliases(host, sdk.preserveGlobals ?? false);
   inlineNativeModules(host);
   writeIfChanged(path.join(PACKAGE_ROOT, sdk.index), renderTypeOnlyIndex(sdk));
 
@@ -433,7 +433,7 @@ function declaresModule(hostDir: string, targetRelative: string): boolean {
   );
 }
 
-function rewriteAliases(hostDir: string): void {
+function rewriteAliases(hostDir: string, preserveGlobals = false): void {
   const aliases = readAliases(ROOT);
   const aliasKeys = aliases.map(({ alias }) => alias).sort((a, b) => b.length - a.length);
   const aliasPattern = aliasKeys.map(escapeRegExp).join("|");
@@ -449,7 +449,7 @@ function rewriteAliases(hostDir: string): void {
     if (!file.endsWith(".d.ts")) continue;
 
     const source = readFileSync(file, "utf8");
-    const withoutGlobals = stripDeclareGlobal(source);
+    const withoutGlobals = preserveGlobals ? source : stripDeclareGlobal(source);
     const relativeFile = path.relative(hostDir, file);
 
     const rewrite = (match: string, prefix: string, quote: string, alias: string, rest: string) => {
@@ -1162,6 +1162,7 @@ function assertConsumable(): void {
         'import type * as preload from "@open-orpheus/plugin-api/preload";',
         'import type * as pluginManager from "@open-orpheus/plugin-api/plugin-manager";',
         'import type * as configuration from "@open-orpheus/plugin-api/configuration";',
+        'import type { ReactHookApi } from "@open-orpheus/plugin-api/renderer";',
         'import * as client from "@open-orpheus/plugin-api/client";',
         'import type { LoadedModule, RegistryLoad } from "@open-orpheus/plugin-api";',
         'import type { PlaybackMode } from "@open-orpheus/plugin-api/host/src/shared/types/playback-mode.js";',
@@ -1176,6 +1177,10 @@ function assertConsumable(): void {
         "export type Preload = typeof preload;",
         "export type PluginManager = typeof pluginManager;",
         "export type Configuration = typeof configuration;",
+        "export type RendererApi = ReactHookApi;",
+        'export type GlobalRendererApi = Window["OpenOrpheus"]["ReactHook"];',
+        "export type RendererApiMatchesGlobal = Assert<RendererApi extends GlobalRendererApi ? true : false>;",
+        "export type GlobalRendererApiMatches = Assert<GlobalRendererApi extends RendererApi ? true : false>;",
         "export type Client = typeof client;",
         "export type MainPluginModule = main.PluginModule;",
         "export type PreloadPluginModule = preload.PluginModule;",
