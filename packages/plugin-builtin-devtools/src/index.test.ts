@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { BrowserWindow } from "electron";
 
@@ -222,13 +223,13 @@ async function activatePlugin(): Promise<void> {
   await activate(runtime);
 }
 
-function portHandlers(): (event: unknown) => unknown {
+function portHandlers(): (event: unknown) => Promise<unknown> {
   const handler = mocks.ipcHandlers.get("devtools.getPort");
   if (!handler) throw new Error("missing port handler");
-  return handler;
+  return handler as (event: unknown) => Promise<unknown>;
 }
 
-function requestPort(contents: FakeWebContents, url: string = contents.url): unknown {
+function requestPort(contents: FakeWebContents, url: string = contents.url): Promise<unknown> {
   const mainFrame = contents.mainFrame as { url?: string };
   mainFrame.url = url;
   return portHandlers()({
@@ -309,20 +310,35 @@ describe("built-in devtools plugin (main realm)", () => {
 
     await activatePlugin();
 
-    const firstPort = requestPort(first.window.webContents);
-    expect(typeof firstPort).toBe("number");
-    expect(requestPort(first.window.webContents)).toBe(firstPort);
+    const resolvedFirstPort = await requestPort(first.window.webContents);
+    expect(typeof resolvedFirstPort).toBe("number");
+    expect(await requestPort(first.window.webContents)).toBe(resolvedFirstPort);
 
-    const secondPort = requestPort(second.window.webContents);
+    const secondPort = await requestPort(second.window.webContents);
     expect(typeof secondPort).toBe("number");
-    expect(secondPort).not.toBe(firstPort);
+    expect(secondPort).not.toBe(resolvedFirstPort);
 
     first.window.webContents.destroy();
     const replacement = createWindow("orpheus://orpheus/another");
     mocks.appListeners.get("web-contents-created")?.({}, replacement.window.webContents);
-    const replacementPort = requestPort(replacement.window.webContents);
+    const replacementPort = await requestPort(replacement.window.webContents);
     expect(replacementPort).not.toBe(secondPort);
-    expect(replacementPort).not.toBe(firstPort);
+    expect(replacementPort).not.toBe(resolvedFirstPort);
+  });
+
+  it("skips ports already in use by another listener", async () => {
+    const occupied = createServer();
+    await new Promise<void>((resolve) => occupied.listen(8100, "127.0.0.1", resolve));
+    try {
+      const page = createWindow("orpheus://orpheus/pub/app.html");
+      await activatePlugin();
+      const port = await requestPort(page.window.webContents);
+      expect(port).toBe(8101);
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        occupied.close((error) => (error ? reject(error) : resolve()))
+      );
+    }
   });
 
   it("resolves no port for non-orpheus pages, other sessions, subframes and missing windows", async () => {
@@ -332,11 +348,11 @@ describe("built-in devtools plugin (main realm)", () => {
 
     await activatePlugin();
 
-    expect(requestPort(nonTarget.window.webContents)).toBeNull();
-    expect(requestPort(otherSession.window.webContents)).toBeNull();
-    expect(requestPort(target.window.webContents, "https://example.com/")).toBeNull();
+    expect(await requestPort(nonTarget.window.webContents)).toBeNull();
+    expect(await requestPort(otherSession.window.webContents)).toBeNull();
+    expect(await requestPort(target.window.webContents, "https://example.com/")).toBeNull();
     expect(
-      portHandlers()({
+      await portHandlers()({
         senderFrame: { url: "orpheus://orpheus/pub/app.html" },
         sender: {
           id: target.window.webContents.id,
@@ -345,12 +361,12 @@ describe("built-in devtools plugin (main realm)", () => {
       })
     ).toBeNull();
     expect(
-      portHandlers()({
+      await portHandlers()({
         senderFrame: target.window.webContents.mainFrame,
         sender: { id: 9999, mainFrame: target.window.webContents.mainFrame },
       })
     ).toBeNull();
-    expect(requestPort(target.window.webContents)).toEqual(expect.any(Number));
+    expect(await requestPort(target.window.webContents)).toEqual(expect.any(Number));
   });
 
   it("opens and focuses the paired DevTools window from Alt+F12 and CmdOrCtrl+Alt+Shift+I", async () => {
@@ -372,7 +388,7 @@ describe("built-in devtools plugin (main realm)", () => {
     expect(prevent).not.toHaveBeenCalled();
 
     onKeyFirst(event, keyDown("F12", { alt: true }));
-    expect(mocks.windows).toHaveLength(3);
+    await vi.waitFor(() => expect(mocks.windows).toHaveLength(3));
     expect(prevent).toHaveBeenCalledTimes(1);
 
     onKeyFirst(event, keyDown("I", { shift: true, control: true }));
@@ -390,9 +406,27 @@ describe("built-in devtools plugin (main realm)", () => {
     expect(prevent).toHaveBeenCalledTimes(2);
 
     onKeySecond(event, keyDown("F12", { alt: true }));
-    expect(mocks.windows).toHaveLength(4);
+    await vi.waitFor(() => expect(mocks.windows).toHaveLength(4));
     expect(prevent).toHaveBeenCalledTimes(3);
     expect(mocks.windows[3].window.focus).not.toHaveBeenCalled();
+  });
+
+  it("opens only one DevTools window for concurrent shortcuts", async () => {
+    const page = createWindow("orpheus://orpheus/pub/app.html");
+    await activatePlugin();
+
+    page.window.webContents.emit(
+      "before-input-event",
+      { preventDefault: vi.fn() },
+      keyDown("F12", { alt: true })
+    );
+    page.window.webContents.emit(
+      "before-input-event",
+      { preventDefault: vi.fn() },
+      keyDown("F12", { alt: true })
+    );
+    await vi.waitFor(() => expect(mocks.windows).toHaveLength(2));
+    expect(mocks.windows[1].window.focus).toHaveBeenCalledTimes(1);
   });
 
   it("assigns each DevTools window its own port and pairs them independently", async () => {
@@ -411,11 +445,11 @@ describe("built-in devtools plugin (main realm)", () => {
       keyDown("F12", { alt: true })
     );
 
-    expect(mocks.windows).toHaveLength(4);
+    await vi.waitFor(() => expect(mocks.windows).toHaveLength(4));
     const firstDevtools = mocks.windows[2];
     const secondDevtools = mocks.windows[3];
-    const firstPort = requestPort(first.window.webContents) as number;
-    const secondPort = requestPort(second.window.webContents) as number;
+    const firstPort = (await requestPort(first.window.webContents)) as number;
+    const secondPort = (await requestPort(second.window.webContents)) as number;
     expect(firstDevtools.options.webPreferences?.additionalArguments).toEqual([
       `--devtools-port=${firstPort}`,
     ]);
@@ -438,7 +472,7 @@ describe("built-in devtools plugin (main realm)", () => {
       { preventDefault: vi.fn() },
       keyDown("F12", { alt: true })
     );
-    expect(mocks.windows).toHaveLength(5);
+    await vi.waitFor(() => expect(mocks.windows).toHaveLength(5));
     const reopened = mocks.windows[4];
     expect(reopened.options.webPreferences?.additionalArguments).toEqual([
       `--devtools-port=${String(secondPort)}`,
@@ -472,7 +506,7 @@ describe("built-in devtools plugin (main realm)", () => {
       { preventDefault: prevent },
       keyDown("F12", { alt: true })
     );
-    expect(mocks.windows).toHaveLength(4);
+    await vi.waitFor(() => expect(mocks.windows).toHaveLength(4));
     expect(prevent).toHaveBeenCalledTimes(1);
 
     // A new non-default-session window is ignored.
@@ -493,7 +527,7 @@ describe("built-in devtools plugin (main realm)", () => {
       { preventDefault: vi.fn() },
       keyDown("F12", { alt: true })
     );
-    expect(mocks.windows).toHaveLength(2);
+    await vi.waitFor(() => expect(mocks.windows).toHaveLength(2));
     const devtools = mocks.windows[1].window;
 
     page.window.webContents.emit("did-navigate", {}, "https://example.com/");
@@ -515,8 +549,9 @@ describe("built-in devtools plugin (main realm)", () => {
       { preventDefault: vi.fn() },
       keyDown("F12", { alt: true })
     );
-    const firstPort = requestPort(first.window.webContents) as number;
-    const secondPort = requestPort(second.window.webContents) as number;
+    await vi.waitFor(() => expect(mocks.windows).toHaveLength(4));
+    const firstPort = (await requestPort(first.window.webContents)) as number;
+    const secondPort = (await requestPort(second.window.webContents)) as number;
     const firstDevtools = mocks.windows[2].window;
     const secondDevtools = mocks.windows[3].window;
 
@@ -533,7 +568,7 @@ describe("built-in devtools plugin (main realm)", () => {
 
     // Reactivating starts from the beginning of the port range again.
     await activatePlugin();
-    expect(requestPort(first.window.webContents)).toBe(firstPort);
-    expect(requestPort(second.window.webContents)).toBe(secondPort);
+    expect(await requestPort(first.window.webContents)).toBe(firstPort);
+    expect(await requestPort(second.window.webContents)).toBe(secondPort);
   });
 });

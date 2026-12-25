@@ -21,8 +21,7 @@ import { CHANNEL_CALL } from "@shared/channel";
 // Install the React hook runtime synchronously, before page scripts can run.
 // Built-in consumers and plugin preloads register through it afterwards.
 installReactHookRuntime();
-
-if (channel === "main") installPlaybackModeIntegration();
+installPlaybackModeIntegration();
 
 async function getSCFonts(): Promise<string[]> {
   const fonts = (await ipcRenderer.invoke("fonts.getSCFonts")) as string[];

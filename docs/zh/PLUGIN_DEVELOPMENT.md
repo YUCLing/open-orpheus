@@ -205,7 +205,6 @@ import type { ReactHookApi } from "@open-orpheus/plugin-api/renderer";
 import { contextBridge } from "electron";
 
 export const activate: PluginModule["activate"] = (runtime: PluginRuntime) => {
-  const { default: logger } = runtime.registry.load("@preload/logger") as never;
   contextBridge.executeInMainWorld({
     func: function (id: string) {
       const hook: ReactHookApi = window.OpenOrpheus.ReactHook;

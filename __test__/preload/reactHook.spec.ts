@@ -362,8 +362,10 @@ describe("React hook runtime", () => {
     expect(hook.getFiberRoots(rendererId).has(mounted)).toBe(true);
 
     // Root removal on unmount commit mirrors the hook contract.
-    hook.onCommitFiberRoot(rendererId, root(null));
-    expect(hook.getFiberRoots(rendererId).size).toBe(1);
+    mounted.current.memoizedState = null;
+    hook.onCommitFiberRoot(rendererId, mounted);
+    expect(hook.getFiberRoots(rendererId).has(mounted)).toBe(false);
+    expect(hook.getFiberRoots(rendererId).size).toBe(0);
 
     // Unsubscribe returned by the shim is idempotent.
     unsubscribeCommit();
@@ -464,7 +466,9 @@ describe("React hook runtime", () => {
           __options = options;
           __events.push(["connect", options.host, options.port]);
           backend.ws = new window.WebSocket("ws://" + options.host + ":" + options.port);
-          setTimeout(function () { __events.push(["timer"]); }, 1000);
+          __ws = backend.ws;
+          const timerId = setTimeout(function () { __events.push(["timer"]); }, 1000);
+          __events.push(["timerId", timerId]);
         }
       };
       return backend;
@@ -528,6 +532,52 @@ describe("React hook runtime", () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+
+    it("forgets fired timers and closed or errored sockets", () => {
+      vi.useFakeTimers();
+      try {
+        const { window, sandbox, openedSockets } = createRuntime();
+        sandbox.__events = [];
+        const clearTimeoutSpy = vi.fn();
+        const nativeClearTimeout = sandbox.clearTimeout as (id: number) => void;
+        sandbox.clearTimeout = (id: number) => {
+          clearTimeoutSpy(id);
+          nativeClearTimeout(id);
+        };
+        const cleanup = window.OpenOrpheus.ReactHook.register(({ shim }) =>
+          shim.attachDevtoolsBackend(fakeBackend, { host: "127.0.0.1", port: 8101 })
+        ).dispose;
+        const events = sandbox.__events as unknown[];
+        const timerEvent = events.find((event) => (event as unknown[])[0] === "timerId") as [
+          string,
+          number,
+        ];
+        const timerId = timerEvent[1];
+
+        vi.advanceTimersByTime(1000);
+        expect(events).toContainEqual(["timer"]);
+        cleanup();
+        expect(clearTimeoutSpy).not.toHaveBeenCalledWith(timerId);
+        expect(openedSockets[0].close).toHaveBeenCalledTimes(1);
+      } finally {
+        vi.useRealTimers();
+      }
+
+      const { window, sandbox, openedSockets } = createRuntime();
+      sandbox.__events = [];
+      let cleanup!: () => void;
+      window.OpenOrpheus.ReactHook.register(({ shim }) => {
+        cleanup = shim.attachDevtoolsBackend(fakeBackend, { host: "127.0.0.1", port: 8102 });
+      });
+      const socket = sandbox.__ws as {
+        close(): void;
+        onerror?: (error?: unknown) => void;
+      };
+      socket.onerror = vi.fn();
+      socket.onerror(new Error("connection failed"));
+      cleanup();
+      expect(openedSockets[0].close).not.toHaveBeenCalled();
     });
 
     it("rejects invalid options and duplicates without leaking a backend", () => {

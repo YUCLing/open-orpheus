@@ -616,8 +616,39 @@ export function installReactHookRuntimeInMainWorld(): void {
           protocols === undefined
             ? new WebSocketConstructor(url)
             : new WebSocketConstructor(url, protocols);
-        sockets.add(socket);
-        return socket;
+        const socketRecord = socket as unknown as Record<PropertyKey, unknown>;
+        let socketProxy: { close(): void };
+        const forget = (): void => {
+          sockets.delete(socketProxy);
+        };
+        socketProxy = new Proxy(socketRecord, {
+          get(target, property) {
+            if (property === "close") {
+              return (...args: unknown[]): unknown => {
+                forget();
+                return (target.close as (...args: unknown[]) => unknown).apply(target, args);
+              };
+            }
+            const value = Reflect.get(target, property, target);
+            if (typeof value === "function") return value.bind(target);
+            return value;
+          },
+          set(target, property, value) {
+            if (property === "onclose" || property === "onerror") {
+              const wrapped =
+                typeof value === "function"
+                  ? function (this: unknown, ...args: unknown[]): unknown {
+                      forget();
+                      return (value as (...args: unknown[]) => unknown).apply(this, args);
+                    }
+                  : value;
+              return Reflect.set(target, property, wrapped, target);
+            }
+            return Reflect.set(target, property, value, target);
+          },
+        }) as unknown as { close(): void };
+        sockets.add(socketProxy);
+        return socketProxy;
       };
       Object.setPrototypeOf(WebSocketFacade, WebSocketConstructor);
       facadeTarget.WebSocket = WebSocketFacade;
@@ -666,7 +697,12 @@ export function installReactHookRuntimeInMainWorld(): void {
       ...args: unknown[]
     ): number => {
       if (stopped) return 0;
-      const timer = nativeSetTimeout(handler, delay, ...args);
+      let timer: number | undefined;
+      timer = nativeSetTimeout(() => {
+        if (timer !== undefined) pendingTimers.delete(timer);
+        if (stopped) return;
+        handler(...args);
+      }, delay);
       pendingTimers.add(timer);
       return timer;
     };

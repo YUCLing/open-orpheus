@@ -1,3 +1,5 @@
+/// <reference types="user-agent-data-types" />
+
 import type { ConfigurationModule } from "@open-orpheus/plugin-api/configuration";
 
 export const mount: ConfigurationModule["mount"] = (root) => {
@@ -9,7 +11,7 @@ export const mount: ConfigurationModule["mount"] = (root) => {
 
   el = document.createElement("ol");
 
-  const isMac = navigator.userAgent.includes("Macintosh");
+  const isMac = navigator.userAgentData?.platform === "macOS";
 
   let item: HTMLElement;
   item = document.createElement("li");

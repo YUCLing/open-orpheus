@@ -11,6 +11,8 @@ const mocks = vi.hoisted(() => ({
     debug: vi.fn(),
   },
   child: vi.fn(),
+  location: { href: "orpheus://orpheus/pub/app.html" },
+  window: { top: undefined as unknown },
 }));
 
 vi.mock("electron", () => ({
@@ -26,6 +28,12 @@ import { activate, deactivate } from "./preload";
 function runtime() {
   const load = vi.fn(async (key: string) => {
     if (key === "@preload/logger") return { default: { child: mocks.child } };
+    if (key === "@shared/util/url") {
+      return {
+        isAppUrl: (url: string | URL) =>
+          (typeof url === "string" ? new URL(url) : url).hostname === "orpheus",
+      };
+    }
     throw new Error(`unexpected registry key: ${key}`);
   });
   return { registry: { load } } as unknown as Parameters<typeof activate>[0];
@@ -33,6 +41,10 @@ function runtime() {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  mocks.location.href = "orpheus://orpheus/pub/app.html";
+  mocks.window.top = mocks.window;
+  vi.stubGlobal("window", mocks.window);
+  vi.stubGlobal("location", mocks.location);
   mocks.invoke.mockReset();
   mocks.executeInMainWorld.mockReset();
   mocks.executeInMainWorld.mockReturnValue(null);
@@ -44,6 +56,7 @@ afterEach(async () => {
   await deactivate?.();
   vi.useRealTimers();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 
 describe("DevTools preload realm", () => {
@@ -68,7 +81,7 @@ describe("DevTools preload realm", () => {
     const registered: Array<{ setup: (context: unknown) => unknown; id: string }> = [];
     const cleanup = vi.fn();
     const attached = vi.fn(() => cleanup);
-    const window = {
+    const fakeWindow = {
       OpenOrpheus: {
         ReactHook: {
           register: (setup: (context: unknown) => unknown, options: { id: string }) => {
@@ -81,7 +94,7 @@ describe("DevTools preload realm", () => {
     };
     runInNewContext(`(${call.func.toString()})(...__args)`, {
       __args: call.args,
-      window,
+      window: fakeWindow,
       console,
     });
     expect(registered).toHaveLength(1);
@@ -106,21 +119,36 @@ describe("DevTools preload realm", () => {
     expect(mocks.executeInMainWorld).toHaveBeenCalledTimes(1);
   });
 
-  it("gives up and skips the backend when the handler never becomes available", async () => {
+  it("fails activation so the plugin can be retried when the handler never becomes available", async () => {
     mocks.invoke.mockRejectedValue(new Error("no handler registered"));
     const pending = activate(runtime());
+    const failure = expect(pending).rejects.toThrow(/did not become available/);
     await vi.advanceTimersByTimeAsync(2000);
-    await pending;
+    await failure;
     expect(mocks.executeInMainWorld).not.toHaveBeenCalled();
     expect(mocks.logger.warn).toHaveBeenCalled();
   });
 
-  it("skips injection for non-orpheus pages without a valid port", async () => {
+  it("fails activation when the main realm returns no valid port", async () => {
     mocks.invoke.mockResolvedValue(null);
+    await expect(activate(runtime())).rejects.toThrow(/valid backend port/);
+    expect(mocks.executeInMainWorld).not.toHaveBeenCalled();
+    expect(mocks.logger.warn).toHaveBeenCalled();
+  });
+
+  it("skips non-orpheus pages and child frames without requesting a port", async () => {
+    mocks.location.href = "https://example.com/";
     await activate(runtime());
     expect(mocks.executeInMainWorld).not.toHaveBeenCalled();
+    expect(mocks.invoke).not.toHaveBeenCalled();
     await deactivate?.();
     expect(mocks.executeInMainWorld).not.toHaveBeenCalled();
+
+    mocks.location.href = "orpheus://orpheus/pub/app.html";
+    mocks.window.top = {};
+    await activate(runtime());
+    expect(mocks.executeInMainWorld).not.toHaveBeenCalled();
+    expect(mocks.invoke).not.toHaveBeenCalled();
   });
 
   it("does not mark the backend registered when injection fails", async () => {

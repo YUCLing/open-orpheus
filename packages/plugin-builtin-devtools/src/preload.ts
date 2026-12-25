@@ -15,22 +15,33 @@ const PORT_RETRY_INTERVAL_MS = 50;
 let logger: Logger | null = null;
 let registered = false;
 
-async function resolvePort(): Promise<number | null> {
+async function resolvePort(): Promise<number> {
   const deadline = Date.now() + PORT_RETRY_DEADLINE_MS;
   for (;;) {
+    let port: unknown;
     try {
-      const port = await ipcRenderer.invoke(DEVTOOLS_PORT_CHANNEL);
-      return isDevtoolsPort(port) ? port : null;
+      port = await ipcRenderer.invoke(DEVTOOLS_PORT_CHANNEL);
     } catch (error) {
       if (Date.now() >= deadline) {
-        logger?.warn(
-          { err: error },
-          "React DevTools port handler did not become available; skipping backend"
-        );
-        return null;
+        const message = `React DevTools port handler did not become available within ${PORT_RETRY_DEADLINE_MS}ms`;
+        logger?.warn({ err: error }, message);
+        throw new Error(message, { cause: error });
       }
       await new Promise((resolve) => setTimeout(resolve, PORT_RETRY_INTERVAL_MS));
+      continue;
     }
+    if (isDevtoolsPort(port)) return port;
+    const message = "React DevTools main realm did not provide a valid backend port";
+    logger?.warn({ port }, message);
+    throw new Error(message);
+  }
+}
+
+function isTopLevelAppPage(isAppUrl: (url: string | URL) => boolean): boolean {
+  try {
+    return window.top === window && isAppUrl(location.href);
+  } catch {
+    return false;
   }
 }
 
@@ -61,13 +72,20 @@ function unregisterDevtoolsBackendInMainWorld(id: string): string | null {
 }
 
 export const activate: PluginModule["activate"] = async (runtime: PluginRuntime) => {
-  logger = (await runtime.registry.load("@preload/logger")).default.child({
+  const [{ default: loggerModule }, { isAppUrl }] = await Promise.all([
+    runtime.registry.load("@preload/logger"),
+    runtime.registry.load("@shared/util/url"),
+  ]);
+  logger = loggerModule.child({
     realm: "preload",
     plugin: "devtools",
   });
 
+  // Non-application pages and child frames never receive the React hook, so
+  // they neither need a backend port nor should wait for the main realm.
+  if (!isTopLevelAppPage(isAppUrl)) return;
+
   const port = await resolvePort();
-  if (port === null) return;
 
   try {
     const error = contextBridge.executeInMainWorld({

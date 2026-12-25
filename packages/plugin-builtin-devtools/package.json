@@ -12,6 +12,7 @@
   },
   "devDependencies": {
     "react-devtools-core": "^8.0.1",
-    "tsdown": "^0.23.8"
+    "tsdown": "^0.23.8",
+    "user-agent-data-types": "^0.4.3"
   }
 }

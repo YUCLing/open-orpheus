@@ -1,11 +1,17 @@
 import path from "node:path";
+import { createServer } from "node:net";
 import { fileURLToPath } from "node:url";
 
 import type { LoadedModule, PluginModule, PluginRuntime } from "@open-orpheus/plugin-api";
 import { BrowserWindow, app, ipcMain, session, shell, webContents } from "electron";
 import type { Event, Input, IpcMainInvokeEvent, WebContents } from "electron";
 
-import { DEVTOOLS_PORT_CHANNEL, DEVTOOLS_PORT_ARG_PREFIX, isDevtoolsPort } from "./shared";
+import {
+  DEVTOOLS_HOST,
+  DEVTOOLS_PORT_CHANNEL,
+  DEVTOOLS_PORT_ARG_PREFIX,
+  isDevtoolsPort,
+} from "./shared";
 
 type Logger = LoadedModule<"@main/logger">["default"];
 
@@ -37,6 +43,8 @@ let nextPortCandidate = PORT_RANGE_START;
 /** True synchronously while this plugin constructs a DevTools BrowserWindow. */
 let creatingDevtoolsWindow = false;
 let portHandlerRegistered = false;
+let lifecycleVersion = 0;
+let portAllocationChain: Promise<void> = Promise.resolve();
 
 function isOpenShortcut(input: Input): boolean {
   if (input.type !== "keyDown") return false;
@@ -60,11 +68,40 @@ function isOrpheusPageWebContents(target: WebContents): boolean {
   }
 }
 
-function allocatePort(): number | null {
+function isPortAvailable(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = createServer();
+    const finish = (available: boolean): void => {
+      probe.removeAllListeners();
+      if (!probe.listening) {
+        resolve(available);
+        return;
+      }
+      probe.close(() => resolve(available));
+    };
+    probe.once("error", () => finish(false));
+    probe.once("listening", () => finish(true));
+    probe.listen(port, DEVTOOLS_HOST);
+  });
+}
+
+function enqueuePortAllocation<T>(task: () => Promise<T>): Promise<T> {
+  const result = portAllocationChain.then(task, task);
+  portAllocationChain = result.then(
+    () => undefined,
+    () => undefined
+  );
+  return result;
+}
+
+async function allocatePort(expectedLifecycle: number): Promise<number | null> {
   const span = PORT_RANGE_END - PORT_RANGE_START + 1;
   for (let i = 0; i < span; i++) {
     const port = nextPortCandidate;
     nextPortCandidate = port === PORT_RANGE_END ? PORT_RANGE_START : port + 1;
+    if (leasedPorts.has(port)) continue;
+    if (!(await isPortAvailable(port))) continue;
+    if (lifecycleVersion !== expectedLifecycle) return null;
     if (leasedPorts.has(port)) continue;
     leasedPorts.add(port);
     return port;
@@ -80,12 +117,22 @@ function releasePort(port: number | null): void {
   if (port !== null) leasedPorts.delete(port);
 }
 
-function ensurePort(entry: TrackedWindow): number | null {
-  if (entry.port !== null) return entry.port;
-  const port = allocatePort();
-  if (port === null) return null;
-  entry.port = port;
-  return port;
+function ensurePort(entry: TrackedWindow, expectedLifecycle: number): Promise<number | null> {
+  return enqueuePortAllocation(async () => {
+    if (lifecycleVersion !== expectedLifecycle) return null;
+    if (entry.port !== null) return entry.port;
+    const port = await allocatePort(expectedLifecycle);
+    if (port === null) return null;
+    if (
+      lifecycleVersion !== expectedLifecycle ||
+      trackedWindows.get(entry.webContents.id) !== entry
+    ) {
+      releasePort(port);
+      return null;
+    }
+    entry.port = port;
+    return port;
+  });
 }
 
 function closeDevtoolsWindow(entry: TrackedWindow): void {
@@ -110,7 +157,9 @@ function ensureTrackedWindow(target: WebContents): TrackedWindow | null {
   const onBeforeInput = (event: Event, input: Input): void => {
     if (!isOrpheusPageWebContents(target) || !isOpenShortcut(input)) return;
     event.preventDefault();
-    showDevToolsFor(target);
+    void showDevToolsFor(target).catch((error) => {
+      logger?.warn({ err: error }, "Failed to open React DevTools window");
+    });
   };
   const onDestroyed = (): void => {
     const entry = trackedWindows.get(target.id);
@@ -208,23 +257,40 @@ function openDevtoolsWindow(port: number): BrowserWindow {
   return wnd;
 }
 
-function showDevToolsFor(target: WebContents): void {
+function focusDevtoolsWindow(wnd: BrowserWindow): void {
+  if (wnd.isMinimized()) wnd.restore();
+  wnd.show();
+  wnd.focus();
+}
+
+async function showDevToolsFor(target: WebContents): Promise<void> {
   if (!isOrpheusPageWebContents(target)) return;
   const entry = ensureTrackedWindow(target);
   if (!entry) return;
+  const expectedLifecycle = lifecycleVersion;
   const existing = entry.devtoolsWindow;
   if (existing && !existing.isDestroyed()) {
-    if (existing.isMinimized()) existing.restore();
-    existing.show();
-    existing.focus();
+    focusDevtoolsWindow(existing);
     return;
   }
-  const port = ensurePort(entry);
+  const port = await ensurePort(entry, expectedLifecycle);
   if (port === null) return;
+  if (
+    lifecycleVersion !== expectedLifecycle ||
+    trackedWindows.get(target.id) !== entry ||
+    !isOrpheusPageWebContents(target)
+  ) {
+    return;
+  }
+  const opened = entry.devtoolsWindow;
+  if (opened && !opened.isDestroyed()) {
+    focusDevtoolsWindow(opened);
+    return;
+  }
   entry.devtoolsWindow = openDevtoolsWindow(port);
 }
 
-function onPortRequest(event: IpcMainInvokeEvent): number | null {
+async function onPortRequest(event: IpcMainInvokeEvent): Promise<number | null> {
   try {
     const frame = event.senderFrame;
     if (frame === null || frame !== event.sender.mainFrame) return null;
@@ -235,7 +301,17 @@ function onPortRequest(event: IpcMainInvokeEvent): number | null {
     }
     const entry = ensureTrackedWindow(target);
     if (!entry) return null;
-    return ensurePort(entry);
+    const expectedLifecycle = lifecycleVersion;
+    const port = await ensurePort(entry, expectedLifecycle);
+    if (port === null) return null;
+    if (
+      lifecycleVersion !== expectedLifecycle ||
+      trackedWindows.get(target.id) !== entry ||
+      !isDefaultSessionWebContents(target)
+    ) {
+      return null;
+    }
+    return port;
   } catch (error) {
     logger?.warn({ err: error }, "Failed to resolve a DevTools backend port");
     return null;
@@ -265,6 +341,7 @@ function cleanupAll(): void {
   leasedPorts.clear();
   nextPortCandidate = PORT_RANGE_START;
   creatingDevtoolsWindow = false;
+  lifecycleVersion += 1;
 
   try {
     app.off("web-contents-created", onWebContentsCreated);
@@ -282,8 +359,8 @@ export const activate: PluginModule["activate"] = async (runtime: PluginRuntime)
   isAppUrl = urlModule.isAppUrl;
 
   try {
-    ipcMain.handle(DEVTOOLS_PORT_CHANNEL, (event) => {
-      const port = onPortRequest(event);
+    ipcMain.handle(DEVTOOLS_PORT_CHANNEL, async (event) => {
+      const port = await onPortRequest(event);
       return isDevtoolsPort(port) ? port : null;
     });
     portHandlerRegistered = true;
