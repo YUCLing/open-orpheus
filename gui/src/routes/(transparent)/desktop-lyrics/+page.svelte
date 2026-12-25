@@ -289,7 +289,7 @@
       {currentTime}
       {offset}
       {lyricStyle}
-      {slogan}
+      slogan={slogan ?? "Open Orpheus"}
       {useProgress}
       class={lyricStyle.vertical ? "h-full" : "w-full"}
       style="opacity: {opacity};"
