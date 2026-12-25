@@ -204,7 +204,7 @@ CI runs more than `pnpm lint`, so it is worth running all of these locally:
 
 Using AI to draft code, write tests, or improve docs is fine. We don't ask you to declare which tools you used, and we don't judge a pull request by whether it "looks AI-written."
 
-There is one hard requirement: **you must be able to explain every line you submit.** A pull request that cannot answer "what breaks without this," "who runs into it," or "how did you verify it" will stall in review — and may be closed if it goes quiet.
+The one hard requirement: **you understand what your changes do and why they are needed.** You don't have to understand every line of code, but you must be able to explain the behavior your changes introduce and the problem they solve. A pull request that cannot answer "what breaks without this," "who runs into it," or "how did you verify it" will stall in review — and may be closed if it goes quiet.
 
 See the [AI-Assisted Contribution Policy](./AI_POLICY.md) for the full standard, how to answer in review, and when to discuss scope first.
 
