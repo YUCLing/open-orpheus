@@ -1,4 +1,4 @@
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 import type { Av3aDecodeExecutor, Av3aDecodedFrame, Av3aSampleRange, Av3aTrackInfo } from "./types";
 

@@ -9,7 +9,7 @@ import { fileExists } from "../util/fs";
 import { sendIfAlive } from "../util/send";
 import { pngFromIco } from "../util/image";
 import { SETTINGS } from "@shared/settings";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import packManager from "../pack";
 import { kv as settings } from "../settings";
 import type { ProxyConfiguration, ProxyTypes } from "../request";

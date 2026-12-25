@@ -12,7 +12,7 @@ import { sendIfAlive } from "../util/send";
 import type { Mount } from "@shared/bridge/hub";
 import { mountIpcHandlers } from "../bridge/window";
 import { SETTINGS } from "@shared/settings";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { MiniPlayerContract } from "@shared/contracts/mini-player-api";
 import type { BtnImages, BtnState } from "@shared/types/dui";
 import { registerInputRegionHandlers } from "../bridge/modules/inputRegion";

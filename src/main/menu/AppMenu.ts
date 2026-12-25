@@ -5,7 +5,7 @@ import { layerShellVersion, ManagedWindow } from "../window";
 import { isWayland } from "../util/platform";
 
 import type { AppMenuItem } from "@shared/types/menu";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { parseBtnUrl, parseElementTemplate } from "../skin/dui";
 import type { ElementTemplate } from "../skin/dui";
 import packManager from "../pack";

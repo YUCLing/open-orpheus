@@ -26,7 +26,7 @@ import { prepareDeviceId } from "./main/device";
 import packManager from "./main/pack";
 import "./main/window/bootstrap";
 import registerAsProtocolClient from "./main/protocol";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { installLifecycle } from "./main/lifecycle";
 import { checkEnvFlagPresent } from "./main/util/env";
 

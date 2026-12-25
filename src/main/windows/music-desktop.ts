@@ -6,7 +6,7 @@ import { LayerShellOptions, setWindowAsBackground } from "../window/bindings";
 
 import { ManagedWindow } from "../window";
 import { isX11 } from "../util/platform";
-import { isAppUrl } from "../util/url";
+import { isAppUrl } from "@shared/util/url";
 
 export default class MusicDesktopWindow extends ManagedWindow {
   private display: Display | null = null;

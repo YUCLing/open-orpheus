@@ -6,7 +6,7 @@ import packManager from "../pack";
 import { PackageDownloadReason } from "@shared/types/package-download";
 import { ManagedWindow } from "../window";
 import { sendIfAlive } from "../util/send";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 const packageDownloadWindowOptions = {
   width: 1000,

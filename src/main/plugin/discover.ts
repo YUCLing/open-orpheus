@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { PluginKind } from "@shared/contracts/plugin-manager-api";
 import { PLUGIN_REALM_IDS } from "virtual:open-orpheus/realm-runtime";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 import { parsePluginMetadata, type PluginMetadata } from "./metadata";
 import { openPluginTree, type PluginTree } from "./tree";

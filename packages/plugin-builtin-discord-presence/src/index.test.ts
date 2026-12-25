@@ -35,7 +35,7 @@ function createLoad() {
     if (key === "@main/logger") {
       return { default: { child: mocks.child } };
     }
-    if (key === "@shared/util") {
+    if (key === "@shared/util/image") {
       return { imageSize: mocks.imageSize };
     }
     throw new Error(`unexpected registry key: ${key}`);

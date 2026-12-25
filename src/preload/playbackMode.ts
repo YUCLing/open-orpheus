@@ -3,7 +3,7 @@ import { contextBridge, ipcRenderer } from "electron";
 import { isPlaybackMode } from "@shared/playbackMode";
 import type { ReactFiberNode } from "@shared/reactHook";
 import type { PlaybackMode } from "@shared/types/playback-mode";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 import { channel } from "./util";
 

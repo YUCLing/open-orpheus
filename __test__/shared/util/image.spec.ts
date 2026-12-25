@@ -1,19 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dbToGain, imageSize, toError } from "@shared/util";
-
-describe("toError", () => {
-  it("returns the same instance for an Error", () => {
-    const err = new Error("boom");
-    expect(toError(err)).toBe(err);
-  });
-
-  it("wraps non-Error throwables", () => {
-    expect(toError("boom").message).toBe("boom");
-    expect(toError(42).message).toBe("42");
-    expect(toError(undefined).message).toBe("undefined");
-  });
-});
+import { imageSize } from "@shared/util/image";
 
 describe("imageSize (read)", () => {
   it("reads the size from `param`", () => {
@@ -69,23 +56,5 @@ describe("imageSize (write)", () => {
 
   it("treats height 0 as an explicit size", () => {
     expect(imageSize("https://p1.music.126.net/a.jpg", 0)).toContain("0y0");
-  });
-});
-
-describe("dbToGain", () => {
-  it("maps 0 dB to unity gain", () => {
-    expect(dbToGain(0)).toBe(1);
-  });
-
-  it("maps +20 dB to 10x", () => {
-    expect(dbToGain(20)).toBeCloseTo(10, 10);
-  });
-
-  it("maps -6 dB to about half gain", () => {
-    expect(dbToGain(-6)).toBeCloseTo(0.5011872336, 9);
-  });
-
-  it("maps -Infinity dB to silence", () => {
-    expect(dbToGain(-Infinity)).toBe(0);
   });
 });

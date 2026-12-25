@@ -5,12 +5,7 @@ import type { LoadedModule, PluginModule, PluginRuntime } from "@open-orpheus/pl
 import { BrowserWindow, app, ipcMain, session, shell, webContents } from "electron";
 import type { Event, Input, IpcMainInvokeEvent, WebContents } from "electron";
 
-import {
-  DEVTOOLS_PORT_CHANNEL,
-  DEVTOOLS_PORT_ARG_PREFIX,
-  isDevtoolsPort,
-  isOrpheusPageUrl,
-} from "./shared";
+import { DEVTOOLS_PORT_CHANNEL, DEVTOOLS_PORT_ARG_PREFIX, isDevtoolsPort } from "./shared";
 
 type Logger = LoadedModule<"@main/logger">["default"];
 
@@ -31,6 +26,7 @@ interface TrackedWindow {
 }
 
 let logger: Logger | null = null;
+let isAppUrl: LoadedModule<"@shared/util/url">["isAppUrl"] | null = null;
 /** Inspected windows, keyed by their WebContents id. */
 const trackedWindows = new Map<number, TrackedWindow>();
 /** WebContents of the React DevTools windows this plugin created. */
@@ -57,7 +53,7 @@ function isDefaultSessionWebContents(target: WebContents): boolean {
 function isOrpheusPageWebContents(target: WebContents): boolean {
   if (!isDefaultSessionWebContents(target) || devtoolsWebContentsIds.has(target.id)) return false;
   try {
-    return isOrpheusPageUrl(target.getURL());
+    return isAppUrl?.(target.getURL()) ?? false;
   } catch {
     // The WebContents may have been destroyed.
     return false;
@@ -121,7 +117,7 @@ function ensureTrackedWindow(target: WebContents): TrackedWindow | null {
     if (entry) detachTrackedWindow(entry);
   };
   const onNavigate = (_event: Event, url: string): void => {
-    if (isOrpheusPageUrl(url)) return;
+    if (isAppUrl?.(url)) return;
     const entry = trackedWindows.get(target.id);
     if (entry) closeDevtoolsWindow(entry);
   };
@@ -232,7 +228,7 @@ function onPortRequest(event: IpcMainInvokeEvent): number | null {
   try {
     const frame = event.senderFrame;
     if (frame === null || frame !== event.sender.mainFrame) return null;
-    if (!isOrpheusPageUrl(frame.url)) return null;
+    if (!isAppUrl?.(frame.url)) return null;
     const target = webContents.fromId(event.sender.id);
     if (!target || !isDefaultSessionWebContents(target) || devtoolsWebContentsIds.has(target.id)) {
       return null;
@@ -278,7 +274,12 @@ function cleanupAll(): void {
 }
 
 export const activate: PluginModule["activate"] = async (runtime: PluginRuntime) => {
-  logger = (await runtime.registry.load("@main/logger")).default.child({ plugin: "devtools" });
+  const [loggerModule, urlModule] = await Promise.all([
+    runtime.registry.load("@main/logger"),
+    runtime.registry.load("@shared/util/url"),
+  ]);
+  logger = loggerModule.default.child({ plugin: "devtools" });
+  isAppUrl = urlModule.isAppUrl;
 
   try {
     ipcMain.handle(DEVTOOLS_PORT_CHANNEL, (event) => {
@@ -296,6 +297,7 @@ export const activate: PluginModule["activate"] = async (runtime: PluginRuntime)
   } catch (error) {
     cleanupAll();
     logger = null;
+    isAppUrl = null;
     throw error;
   }
 
@@ -306,4 +308,5 @@ export const deactivate: PluginModule["deactivate"] = () => {
   logger?.info("Deactivating React DevTools");
   cleanupAll();
   logger = null;
+  isAppUrl = null;
 };

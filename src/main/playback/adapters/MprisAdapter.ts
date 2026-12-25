@@ -8,7 +8,8 @@ import {
 
 import type { MprisMetadata } from "@open-orpheus/dbus";
 import type { PlaybackMode } from "@shared/types/playback-mode";
-import { imageSize, toError } from "@shared/util";
+import { toError } from "@shared/util/error";
+import { imageSize } from "@shared/util/image";
 
 import { client } from "../../request";
 import { artworkFileExists, artworkFileUrl, cacheArtwork, remoteArtExt } from "../artwork";

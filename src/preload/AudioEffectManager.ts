@@ -1,4 +1,5 @@
-import { dbToGain, toError } from "@shared/util";
+import { toError } from "@shared/util/error";
+import { dbToGain } from "@shared/util/audio";
 
 /** 10-band graphic EQ frequencies (fixed, octave-spaced) */
 const EQ_FREQUENCIES = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];

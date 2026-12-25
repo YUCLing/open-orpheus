@@ -30,12 +30,3 @@ export function parseDevtoolsPortArg(argv: readonly string[]): number | null {
   const port = Number(raw);
   return isDevtoolsPort(port) ? port : null;
 }
-
-export function isOrpheusPageUrl(url: string | URL): boolean {
-  try {
-    const parsed = typeof url === "string" ? new URL(url) : url;
-    return parsed.protocol === "orpheus:" && parsed.hostname === "orpheus";
-  } catch {
-    return false;
-  }
-}

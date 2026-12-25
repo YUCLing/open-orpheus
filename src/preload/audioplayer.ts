@@ -1,7 +1,7 @@
 import { ipcRenderer } from "electron";
 import { fireNativeCall } from "./channel";
 import Player, { AudioPlayerState } from "./Player";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { CHANNEL_CALL } from "@shared/channel";
 
 export const PLAYING_EVENTS = ["play", "playing"] as const;

@@ -7,16 +7,6 @@
  * transports function source or arguments from the main process.
  */
 
-/** Whether `url` is a page served by the application's own `orpheus://orpheus` host. */
-export function isOrpheusPageUrl(url: string | URL): boolean {
-  try {
-    const parsed = typeof url === "string" ? new URL(url) : url;
-    return parsed.protocol === "orpheus:" && parsed.hostname === "orpheus";
-  } catch {
-    return false;
-  }
-}
-
 /** Minimal React Fiber node shape used by the shared main-world helpers. */
 export interface ReactFiberNode {
   readonly child: ReactFiberNode | null;

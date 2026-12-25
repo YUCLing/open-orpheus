@@ -6,7 +6,7 @@ import {
 } from "@shared/contracts/plugin-configuration";
 import { cacheBustUrl } from "@shared/plugin/cache-bust";
 import type { ConfigurationModule, ConfigurationUnmount } from "@shared/plugin/configuration";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 export interface PluginConfigurationRequest {
   pluginId: string;

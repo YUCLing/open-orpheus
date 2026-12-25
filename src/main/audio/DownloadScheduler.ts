@@ -1,4 +1,4 @@
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { client } from "../request";
 
 import type ChunkTracker from "./ChunkTracker";

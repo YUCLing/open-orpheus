@@ -3,7 +3,7 @@ import {
   PluginRuntimeStateKind,
   type SerializablePluginRuntimeState,
 } from "@shared/contracts/plugin-manager-api";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 import { LifecycleFailureStage, LifecycleStateKind, type LifecycleRuntimeState } from "./lifecycle";
 

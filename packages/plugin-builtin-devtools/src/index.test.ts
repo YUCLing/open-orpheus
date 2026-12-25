@@ -210,6 +210,12 @@ function createWindowInApp(
 async function activatePlugin(): Promise<void> {
   const load = vi.fn(async (key: string) => {
     if (key === "@main/logger") return { default: { child: mocks.child } };
+    if (key === "@shared/util/url") {
+      return {
+        isAppUrl: (url: string | URL) =>
+          (typeof url === "string" ? new URL(url) : url).hostname === "orpheus",
+      };
+    }
     throw new Error(`unexpected registry key: ${key}`);
   });
   const runtime = { registry: { load } } as unknown as Parameters<typeof activate>[0];

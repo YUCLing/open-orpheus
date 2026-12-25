@@ -2,7 +2,7 @@ import { readdir, rm } from "node:fs/promises";
 import path from "node:path";
 
 import { downloadTemp as downloadTempDir } from "@main/folders";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { isFileNotFound } from "@main/util/fs";
 
 export async function cleanupDownloadTemp() {

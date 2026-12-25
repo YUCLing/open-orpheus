@@ -9,7 +9,7 @@ import { mainWindow } from "../window";
 import { sendIfAlive } from "../util/send";
 import { playCacheManager } from "../cache";
 import { normalizePath } from "../util/path";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { OnlineStreamer } from "./OnlineStreamer";
 
 enum MediaType {

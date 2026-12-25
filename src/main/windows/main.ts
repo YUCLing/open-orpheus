@@ -8,7 +8,7 @@ import { sendIfAlive } from "../util/send";
 import { getWindowSizeStatus } from "../util/window";
 import { window as miniPlayerWindow } from "./mini-player";
 import { LifecycleState, setLifecycleState } from "../lifecycle";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { CHANNEL_CALL } from "@shared/channel";
 
 const mainWindowOptions = {

@@ -1,7 +1,7 @@
 import { screen } from "electron";
 
 import { ManagedWindow } from "../../window";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import type { MenuSurfaceConfig, MenuSurfaceId, MenuUpdate } from "@shared/types/menu-surface";
 import { isWindowWaylandPopup } from "../../window/bindings";
 

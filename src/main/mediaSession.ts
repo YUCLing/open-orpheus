@@ -1,7 +1,7 @@
 import os from "node:os";
 import { isPlaybackMode } from "@shared/playbackMode";
 
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { events as lifecycleEvents, registerShutdownTask } from "./lifecycle";
 import { resolveCoverUrl } from "./playback/artwork";
 import PlaybackController from "./playback/PlaybackController";

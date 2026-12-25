@@ -8,7 +8,7 @@ import type { TrackInfo } from "@open-orpheus/plugin-api/host/src/main/playback/
 import { buildActivity, type DiscordActivity } from "./activity";
 
 type HostLogger = LoadedModule<"@main/logger">["default"];
-type HostImageSize = LoadedModule<"@shared/util">["imageSize"];
+type HostImageSize = LoadedModule<"@shared/util/image">["imageSize"];
 
 const DISCORD_APPLICATION_ID = "1569539057950658691";
 const CONNECT_TIMEOUT_MS = 1000;

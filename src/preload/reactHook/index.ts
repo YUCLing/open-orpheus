@@ -1,6 +1,6 @@
 import { contextBridge } from "electron";
 
-import { isOrpheusPageUrl } from "@shared/reactHook";
+import { isAppUrl } from "@shared/util/url";
 
 import { installReactHookRuntimeInMainWorld } from "./runtime";
 
@@ -13,7 +13,7 @@ export { installReactHookRuntimeInMainWorld } from "./runtime";
  * Child frames and pages outside `orpheus://orpheus` are ignored.
  */
 export function installReactHookRuntime(): void {
-  if (window.top !== window || !isOrpheusPageUrl(location.href)) return;
+  if (window.top !== window || !isAppUrl(location.href)) return;
   try {
     const error = contextBridge.executeInMainWorld({
       func: installReactHookRuntimeInMainWorld,

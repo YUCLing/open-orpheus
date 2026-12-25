@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { dispatcher } from "./calls";
 import { createSessionId } from "./session";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import {
   CHANNEL_CALL,
   CHANNEL_CALL_CALLBACK,
