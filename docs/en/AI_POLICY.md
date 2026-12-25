@@ -6,9 +6,11 @@ This policy covers every pull request in this repository, along with the issues,
 
 ## In One Line
 
-**We don't ban AI. We ban submitting changes you don't understand.**
+**We don't ban AI. We ban submitting changes whose purpose and effect you don't understand.**
 
-Which tools you use, which model, how much of the work it did — none of that is our business, and you don't need to declare it. The only requirement is this: **you can explain every line in your pull request yourself.**
+Which tools you use, which model, how much of the work it did — none of that is our business, and you don't need to declare it. The only requirement is this: **you understand what your changes do and why they are needed.**
+
+You don't have to understand every line of code. Boilerplate, mechanical edits, and implementation details can be delegated, as long as you can explain the behavior your changes introduce and the problem they solve. If you can't explain what a part is for or what would break without it, you don't understand your change — regardless of who typed it.
 
 ## Why This Policy Exists
 
@@ -64,7 +66,7 @@ Questions in review are part of review. They are not hostility.
 - **The second time you can't answer the same question, that part of the code isn't ready.** Shrinking the scope or deleting the part you don't understand works better than explaining harder.
 - **Don't answer "why is this needed" with more code.** Another fallback, another flag, another migration is not a reason.
 
-A quick self-test: **if someone pointed at any line in the diff and asked "why does this exist," could you answer within thirty seconds?**
+A quick self-test: **if someone asked "what does this change do, and why is it needed," could you answer within thirty seconds — without reading the diff back to them?**
 
 ### One Question, Two Answers
 
@@ -110,6 +112,6 @@ Check each of these:
 - [ ] I wrote no migration for users who don't exist, and no fallback for a failure I can't reproduce
 - [ ] I can answer "what happens if this part is deleted"
 - [ ] The description explains motivation and tradeoffs, not the diff in prose
-- [ ] If someone pointed at any line right now and asked, I could answer on the spot
+- [ ] If someone asked what this change does and why it's needed, I could answer on the spot
 
 If that last one fails, hold off. Deleting the part you can't explain or taking the time to understand it is almost always faster than submitting it.
