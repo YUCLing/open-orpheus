@@ -4,7 +4,7 @@ import Emittery from "emittery";
 import { merge } from "es-toolkit";
 
 import type { InputRegion } from "@shared/types/input-region";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 import { LifecycleState, state as lifecycleState } from "../../lifecycle";
 import type AppMenu from "../../menu";

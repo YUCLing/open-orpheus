@@ -9,7 +9,7 @@ import type { InputRegionContract } from "@shared/contracts/input-region-api";
 import type { MenuSurfaceContract } from "@shared/contracts/menu-surface-api";
 import type { InputRegion } from "@shared/types/input-region";
 import type { MenuChildOpenRequest } from "@shared/types/menu-surface";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 import { windowHub } from "@main/bridge/window";
 

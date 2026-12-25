@@ -5,7 +5,8 @@ import { pathToFileURL } from "node:url";
 import mime from "mime";
 import { MusicFile } from "music-tag-native";
 
-import { imageSize, toError } from "@shared/util";
+import { toError } from "@shared/util/error";
+import { imageSize } from "@shared/util/image";
 import { cache } from "../folders";
 import { selectBestMusicPic } from "../util/musicPicture";
 

@@ -1,5 +1,5 @@
 import { NcaeType } from "@shared/types/ncae";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { readEffect } from "../audio";
 import { registerCallHandler } from "../calls";
 

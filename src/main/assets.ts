@@ -5,7 +5,7 @@ import mime from "mime";
 
 import { getPluginManager } from "@main/plugin";
 import { resolvePluginAssetTarget } from "@main/plugin/assets";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 function notFound(): Response {
   return new Response(null, { status: 404 });

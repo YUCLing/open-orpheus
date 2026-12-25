@@ -227,6 +227,73 @@ type Logger = LoadedModule<"@main/logger">;
 Keys are realm-scoped. The same alias can map to different modules in different
 realms; import the type package for the realm you are writing.
 
+### Renderer React hooks
+
+Renderer code can observe React through the page's main-world shim. The preload
+always installs `window.__REACT_DEVTOOLS_GLOBAL_HOOK__` and exposes
+`window.OpenOrpheus.ReactHook` before page scripts; the shim keeps renderers and
+roots for late consumers, so enabling a plugin does not reload open pages. Registration happens through the renderer's public API, with the consumer's
+data carried directly by the injected function.
+
+A plugin's `preload` realm registers its own consumer by injecting a
+self-contained function with `contextBridge.executeInMainWorld`. The function
+keeps its data in its own arguments and closure, while the framework owns the
+global hook and cleanup:
+
+```ts
+import type { PluginModule, PluginRuntime } from "@open-orpheus/plugin-api/preload";
+import type { ReactHookApi } from "@open-orpheus/plugin-api/renderer";
+import { contextBridge } from "electron";
+
+export const activate: PluginModule["activate"] = (runtime: PluginRuntime) => {
+  contextBridge.executeInMainWorld({
+    func: function (id: string) {
+      const hook: ReactHookApi = window.OpenOrpheus.ReactHook;
+      hook.register(
+        ({ react }) => {
+          // Setup and cleanup run in the page main world. Return cleanup for
+          // timers, subscriptions and polling.
+          const cancel = react.waitForFiber(
+            () => react.rootFiberOf(document.body),
+            (fiber) => fiber,
+            () => undefined
+          );
+          return () => cancel();
+        },
+        { id }
+      );
+    },
+    args: ["com.example.my-plugin.observer"],
+  });
+};
+
+export const deactivate: PluginModule["deactivate"] = () => {
+  contextBridge.executeInMainWorld({
+    func: function (id: string) {
+      window.OpenOrpheus.ReactHook.unregister(id);
+    },
+    args: ["com.example.my-plugin.observer"],
+  });
+};
+```
+
+The optional id is used for logs, duplicate checks and cleanup from another
+preload execution; omitting it lets the framework generate one, and an explicit
+duplicate throws. Each registration returns a handle with `dispose()`, and
+`register()` setup receives `react` (Fiber helpers) and `shim` (retained roots,
+renderer list, commit/unmount/renderer subscriptions and
+`attachDevtoolsBackend`).
+
+A plugin can also run a plain consumer without the type package: the runtime
+value is always `window.OpenOrpheus.ReactHook` in the page main world. The type
+package entry `@open-orpheus/plugin-api/renderer` is type-only and applies the
+`Window.OpenOrpheus` declaration. The built-in playback integration lives in
+`src/preload/playbackMode.ts`; the DevTools plugin's preload realm is the
+reference consumer that embeds the stock React DevTools backend and installs it
+through `shim.attachDevtoolsBackend`. See the
+[React hook internals](./internal/react-hook.md) for lifecycle, isolation,
+shim ownership and the backend facade.
+
 ### Direct type imports and stability
 
 The generated package mirrors the host's module graph and exposes it through a

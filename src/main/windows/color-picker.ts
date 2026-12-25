@@ -7,7 +7,7 @@ import { mountIpcHandlers } from "@main/bridge/window";
 import { registerUserdataHandlers } from "@main/bridge/modules/stores";
 import { Color, ColorPickerContract } from "@shared/contracts/color-picker-api";
 import { USERDATA } from "@shared/userdata";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { kv } from "@main/userdata";
 
 const HISTORY_LIMIT = 30;

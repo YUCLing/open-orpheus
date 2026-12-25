@@ -64,4 +64,6 @@ export interface TypeOnlySdkConfig {
   indexExports: string[];
   /** Package subpath served by this SDK entry, e.g. "./configuration". */
   packageSubpath: string;
+  /** Keep the emitted `declare global` blocks (e.g. a renderer global API). */
+  preserveGlobals?: boolean;
 }

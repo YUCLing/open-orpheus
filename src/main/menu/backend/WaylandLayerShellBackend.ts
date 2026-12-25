@@ -6,7 +6,7 @@ import {
   isWindowWaylandPopup,
   type LayerShellOptions,
 } from "../../window/bindings";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import type { MenuSurfaceConfig, MenuSurfaceId, MenuUpdate } from "@shared/types/menu-surface";
 
 import { CHILD_OPEN_TIMEOUT_MS, LAYER_CAPTURE_TIMEOUT_MS } from "../constants";

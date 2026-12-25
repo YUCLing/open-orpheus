@@ -26,6 +26,16 @@ export const TYPE_ONLY_SDKS = {
     ],
     packageSubpath: "./configuration",
   },
+  renderer: {
+    contract: "src/shared/plugin/renderer/index.ts",
+    host: "dist/renderer/host",
+    index: "dist/renderer/index.d.ts",
+    indexExports: [
+      'export type { OpenOrpheusGlobal, ReactFiberNode, ReactFiberRuntime, ReactFiberSearchOptions, ReactFiberWaitOptions, ReactHookApi, ReactHookCommit, ReactHookContext, ReactHookDevtoolsOptions, ReactHookHandle, ReactHookRegisterOptions, ReactHookRenderer, ReactHookSetup, ReactHookShim, ReactHookUnmount } from "./host/src/shared/reactHook";',
+    ],
+    packageSubpath: "./renderer",
+    preserveGlobals: true,
+  },
 } as const satisfies Record<string, TypeOnlySdkConfig>;
 
 export const REALMS = {
@@ -72,6 +82,8 @@ export const REALMS = {
         "main/",
         "preload/plugin/",
         "preload/transports/",
+        "preload/reactHook/",
+        "shared/reactHook",
         "shared/plugin/runtime-state",
         "worklets/",
       ],

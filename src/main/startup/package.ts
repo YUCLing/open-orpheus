@@ -4,7 +4,7 @@ import { app, dialog } from "electron";
 
 import type WebPack from "@main/packs/WebPack";
 
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { PackageDownloadReason } from "@shared/types/package-download";
 import packManager, { NO_WEBPACK_ERROR_MESSAGE } from "@main/pack";
 import { isFileNotFound } from "@main/util/fs";

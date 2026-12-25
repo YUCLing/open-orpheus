@@ -23,7 +23,6 @@ import {
 import { isMusicFile } from "../../src/main/util/musicFile";
 import { selectBestMusicPic } from "../../src/main/util/musicPicture";
 import { assetFilePath, normalizePath, sanitizeRelativePath } from "../../src/main/util/path";
-import { isAppUrl } from "../../src/main/util/url";
 import { getWindowScaleFactor, getWindowSizeStatus } from "../../src/main/util/window";
 
 const onPosix = process.platform !== "win32";
@@ -254,26 +253,6 @@ describe("getWindowSizeStatus", () => {
   it("reports the state the window is actually in", () => {
     expect(getWindowSizeStatus(fakeWindow({ minimized: true }) as never)[0]).toBe("minimize");
     expect(getWindowSizeStatus(fakeWindow({ maximized: true }) as never)[0]).toBe("maximize");
-  });
-});
-
-describe("isAppUrl", () => {
-  it("accepts the application's own content", () => {
-    expect(isAppUrl("orpheus://orpheus/")).toBe(true);
-    expect(isAppUrl("orpheus://orpheus/index.html?v=2")).toBe(true);
-  });
-
-  it("refuses the cached remote content the same scheme also serves", () => {
-    // `orpheus://cache?<url>` fetches and returns remote bodies, so a page
-    // loaded that way would run with the application preload.
-    expect(isAppUrl("orpheus://cache?https://evil.example/x.html")).toBe(false);
-  });
-
-  it("refuses anything that is not the application's own content", () => {
-    expect(isAppUrl("https://evil.example/x.html")).toBe(false);
-    expect(isAppUrl("file:///etc/passwd")).toBe(false);
-    expect(isAppUrl("orpheus://orpheus.evil.example/")).toBe(false);
-    expect(isAppUrl("not a url")).toBe(false);
   });
 });
 

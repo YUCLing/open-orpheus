@@ -19,7 +19,7 @@ import { isWayland } from "../util/platform";
 import type { Mount } from "@shared/bridge/hub";
 import { mountIpcHandlers } from "../bridge/window";
 import { SETTINGS } from "@shared/settings";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import type {
   DesktopLyricsContract,
   DesktopLyricsPreviewContract,

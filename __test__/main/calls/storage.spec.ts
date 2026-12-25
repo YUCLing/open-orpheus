@@ -94,7 +94,7 @@ vi.mock("../../../src/main/id3", () => ({
   ID3JsonToComment: vi.fn((value: unknown) => JSON.stringify(value)),
 }));
 
-vi.mock("@shared/util", () => ({
+vi.mock("@shared/util/error", () => ({
   toError: (error: unknown) => error,
 }));
 

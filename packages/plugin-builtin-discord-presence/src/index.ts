@@ -8,7 +8,7 @@ export const activate: PluginModule["activate"] = async (runtime: PluginRuntime)
   const [{ playbackController }, { default: logger }, { imageSize }] = await Promise.all([
     runtime.registry.load("@main/mediaSession"),
     runtime.registry.load("@main/logger"),
-    runtime.registry.load("@shared/util"),
+    runtime.registry.load("@shared/util/image"),
   ]);
 
   const presence = new DiscordPresence(

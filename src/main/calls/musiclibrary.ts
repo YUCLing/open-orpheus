@@ -12,7 +12,7 @@ import { fileExists, isFileNotFound } from "../util/fs";
 import { isMusicFile } from "../util/musicFile";
 import { normalizePath } from "../util/path";
 import { sendIfAlive } from "../util/send";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { commentToID3Json, commentToID3Metadata } from "../id3";
 import { CHANNEL_CALL } from "@shared/channel";
 

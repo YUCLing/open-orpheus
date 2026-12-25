@@ -1,6 +1,6 @@
 import { screen } from "electron";
 import { getCursorPosition } from "../../window/bindings";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import type { MenuSurfaceConfig, MenuSurfaceId, MenuUpdate } from "@shared/types/menu-surface";
 
 import { CHILD_OPEN_TIMEOUT_MS, SURFACE_BLUR_DISMISS_MS } from "../constants";

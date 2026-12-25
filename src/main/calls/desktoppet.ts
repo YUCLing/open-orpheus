@@ -3,7 +3,7 @@ import { BrowserWindow } from "electron";
 import { AppMenuItem } from "@shared/types/menu";
 import { registerCallHandler } from "../calls";
 import { sendIfAlive } from "../util/send";
-import { isAppUrl } from "../util/url";
+import { isAppUrl } from "@shared/util/url";
 import DesktopPetWindow from "../windows/desktop-pet";
 import { ManagedWindow } from "../window";
 import AppMenu from "../menu";

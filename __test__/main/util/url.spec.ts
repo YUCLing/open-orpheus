@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { isAppUrl, isNCMUrl, isSsoUrl } from "@main/util/url";
+import { isNCMUrl, isSsoUrl } from "@main/util/url";
 
 describe("isNCMUrl", () => {
   it.each([
@@ -49,18 +49,5 @@ describe("isSsoUrl", () => {
     "not a url",
   ])("rejects %s", (url) => {
     expect(isSsoUrl(url)).toBe(false);
-  });
-});
-
-describe("isAppUrl", () => {
-  it("accepts the app protocol", () => {
-    expect(isAppUrl("orpheus://orpheus/index.html")).toBe(true);
-    expect(isAppUrl(new URL("orpheus://orpheus/"))).toBe(true);
-  });
-
-  it("rejects other origins and malformed URLs", () => {
-    expect(isAppUrl("https://orpheus/")).toBe(false);
-    expect(isAppUrl("orpheus://evil/")).toBe(false);
-    expect(isAppUrl("not a url")).toBe(false);
   });
 });

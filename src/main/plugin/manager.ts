@@ -18,7 +18,7 @@ import {
 } from "@shared/contracts/plugin-manager-api";
 import { serializeRuntimeState } from "@shared/plugin/runtime-state";
 import { LOADED_REALM_IDS } from "virtual:open-orpheus/realm-runtime";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 import { PluginCatalogEntryKind, type PluginCatalog, type PluginCatalogEntry } from "./catalog";
 import type { DiscoveredPlugin } from "./discover";

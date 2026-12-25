@@ -1,7 +1,7 @@
 import type { PluginDesiredState } from "@shared/contracts/plugin-manager-api";
 import { PluginKind } from "@shared/contracts/plugin-manager-api";
 import { SETTINGS } from "@shared/settings";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 import { kv } from "../settings";
 

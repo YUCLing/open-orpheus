@@ -11,7 +11,7 @@ import type {
 } from "@shared/contracts/av3a-process";
 import type { Av3aM4aSource } from "./Av3aM4aSession";
 import { registerShutdownTask } from "../lifecycle";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 /**
  * Main-process side of the AV3A decode utility process.

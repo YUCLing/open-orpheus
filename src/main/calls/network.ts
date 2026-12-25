@@ -5,7 +5,7 @@ import { RequestError } from "got";
 import { registerCallHandler } from "../calls";
 import { sendIfAlive } from "../util/send";
 import { AegisEncryptState, XeapiAegis, type AegisInitConfig } from "../xeapi";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import {
   GlobalStats,
   InterceptorState,

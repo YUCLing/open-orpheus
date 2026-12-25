@@ -188,6 +188,65 @@ type Logger = LoadedModule<"@main/logger">;
 registry 的 key 按 realm 划分。同一个别名在不同 realm 中可能指向不同模块，请导入
 目标 realm 的类型包。
 
+### 渲染进程 React hook
+
+渲染进程代码可以通过页面主世界的 shim 观察 React。preload 总会在页面脚本前安装
+`window.__REACT_DEVTOOLS_GLOBAL_HOOK__` 并暴露 `window.OpenOrpheus.ReactHook`；
+shim 会为后到的消费者保留 renderer 与 root，因此启用插件不会重载已打开的页面。
+注册通过渲染进程的公共 API 完成，数据直接从注入函数的作用域进入主世界。
+
+插件的 `preload` realm 通过 `contextBridge.executeInMainWorld` 注入自包含函数来
+注册自己的消费者。函数把数据保存在自己的参数与闭包中，全局 hook 和生命周期仍由
+框架管理：
+
+```ts
+import type { PluginModule, PluginRuntime } from "@open-orpheus/plugin-api/preload";
+import type { ReactHookApi } from "@open-orpheus/plugin-api/renderer";
+import { contextBridge } from "electron";
+
+export const activate: PluginModule["activate"] = (runtime: PluginRuntime) => {
+  contextBridge.executeInMainWorld({
+    func: function (id: string) {
+      const hook: ReactHookApi = window.OpenOrpheus.ReactHook;
+      hook.register(
+        ({ react }) => {
+          // setup 与清理运行在页面主世界。请为计时器、订阅和轮询返回清理函数。
+          const cancel = react.waitForFiber(
+            () => react.rootFiberOf(document.body),
+            (fiber) => fiber,
+            () => undefined
+          );
+          return () => cancel();
+        },
+        { id }
+      );
+    },
+    args: ["com.example.my-plugin.observer"],
+  });
+};
+
+export const deactivate: PluginModule["deactivate"] = () => {
+  contextBridge.executeInMainWorld({
+    func: function (id: string) {
+      window.OpenOrpheus.ReactHook.unregister(id);
+    },
+    args: ["com.example.my-plugin.observer"],
+  });
+};
+```
+
+可选 id 用于日志、重复检查以及从其他 preload 执行环境清理；不提供时由框架生成，
+显式重复会抛错。每次注册返回带 `dispose()` 的 handle；`register()` 的 setup 收到
+`react`（Fiber 辅助函数）与 `shim`（保留的 root、renderer 列表、commit/unmount/
+renderer 订阅以及 `attachDevtoolsBackend`）。
+
+插件也可以不使用类型包，运行时入口始终是页面主世界中的
+`window.OpenOrpheus.ReactHook`。类型包入口 `@open-orpheus/plugin-api/renderer`
+仅包含类型，并应用 `Window.OpenOrpheus` 全局声明。内置播放模式集成位于
+`src/preload/playbackMode.ts`；DevTools 插件的 preload realm 是参考消费者，它
+内嵌原版 React DevTools 后端并通过 `shim.attachDevtoolsBackend` 安装。生命周期、
+错误隔离、shim 归属与后端 facade 见 [React hook 内部文档](./internal/react-hook.md)。
+
 ### 直接导入类型与稳定性
 
 生成包镜像宿主的模块图，并通过通配符暴露，因此也可以直接导入实现类型：

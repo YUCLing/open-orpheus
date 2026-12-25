@@ -1,16 +1,21 @@
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
+const hoisted = vi.hoisted(() => ({
+  executeInMainWorld: vi.fn(),
+  broadcast: vi.fn(),
+  on: vi.fn(),
+}));
+
 vi.mock("electron", () => ({
-  contextBridge: { executeInMainWorld: vi.fn() },
-  ipcRenderer: { on: vi.fn(), send: vi.fn() },
+  contextBridge: { executeInMainWorld: hoisted.executeInMainWorld },
+  ipcRenderer: { send: hoisted.broadcast, on: hoisted.on, invoke: vi.fn() },
 }));
 vi.mock("../../src/preload/util", () => ({ channel: "main" }));
 
-import {
-  installPlaybackModeBridge,
-  type PlaybackModeBridgeApi,
-} from "../../src/preload/playbackMode";
+import { installReactHookRuntimeInMainWorld } from "../../src/preload/reactHook/runtime";
+import { installPlaybackModeBridgeInMainWorld } from "../../src/preload/playbackMode";
+import type { PlaybackModeBridgeApi } from "../../src/preload/playbackMode";
 import type { PlaybackMode } from "@shared/types/playback-mode";
 
 beforeEach(() => vi.useFakeTimers());
@@ -59,14 +64,26 @@ function setup() {
     }),
   };
   // A fresh serialized copy verifies the same isolation boundary as Electron.
-  const start = () =>
-    runInNewContext(`(${installPlaybackModeBridge.toString()})(api)`, {
+  const start = () => {
+    const sandbox: Record<string, unknown> = {
       api,
       document: { querySelector: () => container, body: container },
       setTimeout,
+      clearTimeout,
       Date,
       console,
-    });
+      addEventListener: () => undefined,
+    };
+    sandbox.window = sandbox;
+    sandbox.top = sandbox;
+    runInNewContext(
+      `(() => {
+        (${installReactHookRuntimeInMainWorld.toString()})();
+        (${installPlaybackModeBridgeInMainWorld.toString()})(api);
+      })()`,
+      sandbox
+    );
+  };
   const mount = (root: Fiber) => {
     container._reactRootContainer = { _internalRoot: { current: root } };
   };

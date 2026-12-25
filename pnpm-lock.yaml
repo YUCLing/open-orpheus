@@ -235,10 +235,10 @@ importers:
     devDependencies:
       '@electron-forge/cli':
         specifier: ^8.0.1
-        version: 8.0.1
+        version: 8.0.1(react-devtools-core@8.0.1)
       '@electron-forge/core':
         specifier: ^8.0.1
-        version: 8.0.1
+        version: 8.0.1(react-devtools-core@8.0.1)
       '@electron-forge/maker-squirrel':
         specifier: ^8.0.1
         version: 8.0.1
@@ -422,7 +422,7 @@ importers:
         version: 1.83.0(svelte@5.60.2(@typescript-eslint/types@8.74.0))
       '@sveltejs/adapter-static':
         specifier: latest
-        version: 4.0.1(@sveltejs/kit@2.70.4(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.60.2(@typescript-eslint/types@8.74.0))(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0)))(svelte@5.60.2(@typescript-eslint/types@8.74.0))(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0)))
+        version: 4.0.2(@sveltejs/kit@2.70.4(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.60.2(@typescript-eslint/types@8.74.0))(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0)))(svelte@5.60.2(@typescript-eslint/types@8.74.0))(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0)))
       '@sveltejs/kit':
         specifier: ^2.70.4
         version: 2.70.4(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.60.2(@typescript-eslint/types@8.74.0))(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0)))(svelte@5.60.2(@typescript-eslint/types@8.74.0))(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0))
@@ -701,6 +701,22 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+
+  packages/plugin-builtin-devtools:
+    dependencies:
+      '@open-orpheus/plugin-api':
+        specifier: workspace:*
+        version: link:../plugin-api
+    devDependencies:
+      react-devtools-core:
+        specifier: ^8.0.1
+        version: 8.0.1
+      tsdown:
+        specifier: ^0.23.8
+        version: 0.23.8(typescript@6.0.3)
+      user-agent-data-types:
+        specifier: ^0.4.3
+        version: 0.4.3
 
   packages/plugin-builtin-discord-presence:
     dependencies:
@@ -2136,8 +2152,8 @@ packages:
     peerDependencies:
       acorn: ^8.9.0
 
-  '@sveltejs/adapter-static@4.0.1':
-    resolution: {integrity: sha512-svOU1OcBiJ9Kn1cdxHDmJIsBy1/iQe9STPvUFkO2/iinxPFS7r8fc9TiCaWWUgbrE+7ox6Bt4MURv3RPi7sunQ==}
+  '@sveltejs/adapter-static@4.0.2':
+    resolution: {integrity: sha512-+kVYuXLFvVLljPrBBT78LTiyV4pYo5Vcv+RsGGb6Mql8zyJ7cW7rnY7t4rl/GjzS/5QnuA7UF+fqD6Gt8Hhpjw==}
     peerDependencies:
       '@sveltejs/kit': ^3.0.0-next.0
 
@@ -3772,6 +3788,9 @@ packages:
   quickjs-wasi@3.7.1:
     resolution: {integrity: sha512-AvvDOUb3vKb58DvoR3CdzbstkgKyJEnIbGWSACDfN/2KoSGIGnqEVC2/7XNF4erCPs3i6sHtJO9xFWzIMb8R/Q==}
 
+  react-devtools-core@8.0.1:
+    resolution: {integrity: sha512-JhdgABVy6Rj6I1xt6Yw0ORaYO/Ph6NjiP7+66BI3B6XrAXBsf7OnUbyCIJdVGjwhC0Z/8saPoYG52/6jOJnqXw==}
+
   react-reconciler@0.33.0:
     resolution: {integrity: sha512-KetWRytFv1epdpJc3J4G75I4WrplZE5jOL7Yq0p34+OVOKF4Se7WrdIdVC45XsSSmUTlht2FM/fM1FZb1mfQeA==}
     engines: {node: '>=0.10.0'}
@@ -3905,6 +3924,10 @@ packages:
   shebang-regex@3.0.0:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==}
     engines: {node: '>=8'}
+
+  shell-quote@1.12.0:
+    resolution: {integrity: sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q==}
+    engines: {node: '>= 0.4'}
 
   signal-exit@3.0.7:
     resolution: {integrity: sha512-wnD2ZE+l+SPC/uoS0vXeE9L1+0wuaMqKlfz9AMUo38JsyLSBWSFcHR1Rri62LZc12vLr1gb3jl7iwQhgwpAbGQ==}
@@ -4199,6 +4222,9 @@ packages:
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
+  user-agent-data-types@0.4.3:
+    resolution: {integrity: sha512-Dn3fjwVgeM363mx1sEgOpOp9NNqHBj6Gn68dFbV1WoTr3s05CijKdxfH6A3Q5uzXnYNB6vdAfs/1HWFpObc7EQ==}
+
   util-deprecate@1.0.2:
     resolution: {integrity: sha512-EPD5q1uXyFxJpCrLnCc1nHnq3gOa6DZBocAIiI2TaSCA7VCJ1UJDMagCzIkXNsUYfD1daK//LTEQ8xiIbrHtcw==}
 
@@ -4328,6 +4354,18 @@ packages:
   wrappy@1.0.2:
     resolution: {integrity: sha512-l4Sp/DRseor9wL6EvV2+TuQn63dMkPjZ/sp9XkghTEbV9KlPS1xUsZ3u7/IQO4wxtcFB4bgpQPRcR3QCvezPcQ==}
 
+  ws@7.5.15:
+    resolution: {integrity: sha512-BJnqpJuX9+Jc4vWQXoqKT7rjr5k5kc6PfFjtc8MeMgZGRaEBVcMwOpXqh5JIfSnm27PDlllxHggyUvB8CSMM1g==}
+    engines: {node: '>=8.3.0'}
+    peerDependencies:
+      bufferutil: ^4.0.1
+      utf-8-validate: ^5.0.2
+    peerDependenciesMeta:
+      bufferutil:
+        optional: true
+      utf-8-validate:
+        optional: true
+
   ws@8.23.1:
     resolution: {integrity: sha512-1rzWDSN0NOi3tpwgHsQExjWRoKUGtjCkJ2gZRaaRtzhYLboMytOI9pj9PU7yCgY37auqdd4OyLofZDbkeuZmPA==}
     engines: {node: '>=10.0.0'}
@@ -4421,9 +4459,9 @@ snapshots:
       '@vladfrangu/async_event_emitter': 2.4.7
       discord-api-types: 0.38.62
 
-  '@electron-forge/cli@8.0.1':
+  '@electron-forge/cli@8.0.1(react-devtools-core@8.0.1)':
     dependencies:
-      '@electron-forge/core': 8.0.1
+      '@electron-forge/core': 8.0.1(react-devtools-core@8.0.1)
       '@electron-forge/core-utils': 8.0.1
       '@electron-forge/shared-types': 8.0.1
       '@electron/get': 5.1.0
@@ -4449,11 +4487,11 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/core@8.0.1':
+  '@electron-forge/core@8.0.1(react-devtools-core@8.0.1)':
     dependencies:
       '@electron-forge/core-utils': 8.0.1
       '@electron-forge/maker-base': 8.0.1
-      '@electron-forge/multi-logger': 8.0.1
+      '@electron-forge/multi-logger': 8.0.1(react-devtools-core@8.0.1)
       '@electron-forge/plugin-base': 8.0.1
       '@electron-forge/publisher-base': 8.0.1
       '@electron-forge/shared-types': 8.0.1
@@ -4498,10 +4536,10 @@ snapshots:
     transitivePeerDependencies:
       - supports-color
 
-  '@electron-forge/multi-logger@8.0.1':
+  '@electron-forge/multi-logger@8.0.1(react-devtools-core@8.0.1)':
     dependencies:
       debug: 4.4.3
-      ink: 7.1.1(react@19.3.1)
+      ink: 7.1.1(react-devtools-core@8.0.1)(react@19.3.1)
       react: 19.3.1
       string-width: 8.3.0
       wrap-ansi: 10.0.2
@@ -5605,7 +5643,7 @@ snapshots:
     dependencies:
       acorn: 8.19.0
 
-  '@sveltejs/adapter-static@4.0.1(@sveltejs/kit@2.70.4(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.60.2(@typescript-eslint/types@8.74.0))(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0)))(svelte@5.60.2(@typescript-eslint/types@8.74.0))(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0)))':
+  '@sveltejs/adapter-static@4.0.2(@sveltejs/kit@2.70.4(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.60.2(@typescript-eslint/types@8.74.0))(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0)))(svelte@5.60.2(@typescript-eslint/types@8.74.0))(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0)))':
     dependencies:
       '@sveltejs/kit': 2.70.4(@sveltejs/vite-plugin-svelte@7.3.3(svelte@5.60.2(@typescript-eslint/types@8.74.0))(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0)))(svelte@5.60.2(@typescript-eslint/types@8.74.0))(typescript@6.0.3)(vite@8.4.1(@types/node@24.19.4)(jiti@2.7.0))
 
@@ -6521,7 +6559,7 @@ snapshots:
 
   inherits@2.0.4: {}
 
-  ink@7.1.1(react@19.3.1):
+  ink@7.1.1(react-devtools-core@8.0.1)(react@19.3.1):
     dependencies:
       '@alcalzone/ansi-tokenize': 0.3.2
       ansi-escapes: 7.3.0
@@ -6549,6 +6587,8 @@ snapshots:
       wrap-ansi: 10.0.2
       ws: 8.23.1
       yoga-layout: 3.2.1
+    optionalDependencies:
+      react-devtools-core: 8.0.1
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
@@ -7138,6 +7178,14 @@ snapshots:
 
   quickjs-wasi@3.7.1: {}
 
+  react-devtools-core@8.0.1:
+    dependencies:
+      shell-quote: 1.12.0
+      ws: 7.5.15
+    transitivePeerDependencies:
+      - bufferutil
+      - utf-8-validate
+
   react-reconciler@0.33.0(react@19.3.1):
     dependencies:
       react: 19.3.1
@@ -7269,6 +7317,8 @@ snapshots:
       shebang-regex: 3.0.0
 
   shebang-regex@3.0.0: {}
+
+  shell-quote@1.12.0: {}
 
   signal-exit@3.0.7: {}
 
@@ -7556,6 +7606,8 @@ snapshots:
     dependencies:
       punycode: 2.3.1
 
+  user-agent-data-types@0.4.3: {}
+
   util-deprecate@1.0.2: {}
 
   verkit@0.5.0: {}
@@ -7634,6 +7686,8 @@ snapshots:
       string-width: 8.3.0
 
   wrappy@1.0.2: {}
+
+  ws@7.5.15: {}
 
   ws@8.23.1: {}
 

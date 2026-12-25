@@ -1,7 +1,7 @@
 import { DOMParser, type Element } from "@xmldom/xmldom";
 
 import type { BtnImages, BtnState, ElementTemplate, LayoutNode } from "@shared/types/dui";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 export type { ElementTemplate, LayoutNode };
 

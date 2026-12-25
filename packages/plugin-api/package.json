@@ -36,6 +36,9 @@
     "./configuration": {
       "types": "./dist/configuration/index.d.ts"
     },
+    "./renderer": {
+      "types": "./dist/renderer/index.d.ts"
+    },
     "./*": {
       "types": "./dist/*"
     },

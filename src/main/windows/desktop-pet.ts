@@ -5,7 +5,7 @@ import type { UnsubscribeFunction } from "emittery";
 
 import { ManagedWindow } from "../window";
 import { sendIfAlive } from "../util/send";
-import { isAppUrl } from "../util/url";
+import { isAppUrl } from "@shared/util/url";
 import { playbackController, playId } from "../mediaSession";
 import { CHANNEL_CALL } from "@shared/channel";
 

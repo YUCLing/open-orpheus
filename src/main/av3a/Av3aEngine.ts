@@ -2,7 +2,7 @@ import type { AudioPlayInfo } from "../../preload/Player";
 import { mainWindow } from "../window";
 import { sendIfAlive } from "../util/send";
 import { normalizePath } from "../util/path";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { playCacheManager } from "../cache";
 import { OnlineStreamer } from "../audio/OnlineStreamer";
 import { Av3aPlaybackProcess } from "./Av3aPlaybackProcess";

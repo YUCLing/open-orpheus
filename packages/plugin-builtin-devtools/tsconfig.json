@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "types": ["node"],
+    "paths": {
+      "@open-orpheus/plugin-api": ["../plugin-api/dist/index.d.ts"],
+      "@open-orpheus/plugin-api/preload": ["../plugin-api/dist/preload/index.d.ts"],
+      "@open-orpheus/plugin-api/renderer": ["../plugin-api/dist/renderer/index.d.ts"]
+    }
+  },
+  "include": ["src"]
+}

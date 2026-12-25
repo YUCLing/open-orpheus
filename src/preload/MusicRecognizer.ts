@@ -1,6 +1,6 @@
 import { ipcRenderer } from "electron";
 import Emittery from "emittery";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { CHANNEL_CALL } from "@shared/channel";
 
 async function getDesktopAudioStream() {

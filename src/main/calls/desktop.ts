@@ -6,7 +6,7 @@ import { isX11 } from "../util/platform";
 import { registerCallHandler } from "../calls";
 import { registerShutdownTask } from "../lifecycle";
 import MusicDesktopWindow from "../windows/music-desktop";
-import { isAppUrl } from "../util/url";
+import { isAppUrl } from "@shared/util/url";
 import { displayFromUniqueId } from "@main/util/display";
 
 export let musicDesktopWindow: MusicDesktopWindow | null = null;

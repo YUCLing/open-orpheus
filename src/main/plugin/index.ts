@@ -11,7 +11,7 @@ import {
   type PluginRealmReport,
 } from "@shared/contracts/plugin-manager-api";
 import { LOADED_REALM_IDS } from "virtual:open-orpheus/realm-runtime";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { load } from "virtual:open-orpheus/registry";
 
 import { plugins as pluginsDir } from "../folders";

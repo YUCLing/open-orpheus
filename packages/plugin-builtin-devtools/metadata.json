@@ -1,0 +1,13 @@
+{
+  "id": "io.github.yucling.devtools",
+  "name": "DevTools",
+  "version": "0.1.0",
+  "description": "通过独立的 DevTools 窗口检查每个页面窗口中的 React 组件树。",
+  "author": "YUCLing",
+  "license": "MIT",
+  "configuration": "configuration/index.mjs",
+  "realms": {
+    "main": "main/index.mjs",
+    "preload": "preload/index.cjs"
+  }
+}

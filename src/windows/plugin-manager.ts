@@ -16,7 +16,7 @@ import type {
   PluginManagerHostBridge,
   PluginRealmActivationOutcome,
 } from "@shared/contracts/plugin-configuration";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 const hub = createHub<Realm>();
 const main = hub.attach(new IpcRendererBridge());

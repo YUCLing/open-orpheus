@@ -10,7 +10,7 @@ import { data as dataDir, pack as packageDir } from "./folders";
 import { events as lifecycleEvents, registerShutdownTask } from "./lifecycle";
 import { kv as settings } from "./settings";
 import { SETTINGS } from "@shared/settings";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import { decodeNcae } from "./ncae";
 import { registerIpcHandlers } from "./bridge/register";
 import type { Av3aContract } from "@shared/contracts/av3a-api";

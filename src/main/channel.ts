@@ -16,7 +16,7 @@ import {
   type ChannelCallbackError,
   type ChannelStreamResult,
 } from "@shared/channel";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 import {
   deData,
   deserialData,

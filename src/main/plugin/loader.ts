@@ -16,7 +16,7 @@ import {
   type PluginRegistrySource,
   type Registry,
 } from "@shared/plugin/registry";
-import { toError } from "@shared/util";
+import { toError } from "@shared/util/error";
 
 import type { DiscoveredPlugin } from "./discover";
 import type { PluginModule, PluginRuntime } from "@shared/plugin/realms/main/index";

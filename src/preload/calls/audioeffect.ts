@@ -4,7 +4,8 @@ import { Ncae, NcaeType } from "@shared/types/ncae";
 
 import { player } from "../audioplayer";
 import { registerCallHandler } from "../calls";
-import { dbToGain, toError } from "@shared/util";
+import { toError } from "@shared/util/error";
+import { dbToGain } from "@shared/util/audio";
 
 type EqualizerData = {
   /** 10-band graphic equalizer. */
