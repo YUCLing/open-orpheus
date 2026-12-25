@@ -23,14 +23,14 @@ API。这里的 React hook 运行在渲染进程主世界，通过
 
 ## 概念
 
-| 术语                    | 含义                                                                                   |
-| ----------------------- | -------------------------------------------------------------------------------------- |
-| **运行时**              | `src/preload/reactHook/runtime.ts` 中的自包含主世界安装函数。                           |
-| **Shim**                | `window.__REACT_DEVTOOLS_GLOBAL_HOOK__`，由运行时始终安装并归框架所有。                 |
-| **React hook API**      | `window.OpenOrpheus.ReactHook`，消费者唯一的公共入口。                                   |
-| **消费者**              | 通过 `register()` 注册的 setup 函数，运行在渲染进程，可返回可选清理函数。               |
-| **Handle**              | `register()` 返回的对象：自动生成或稳定的 id，以及幂等的 `dispose()`。                  |
-| **DevTools 后端 facade** | 每个消费者独立的 `window` 代理，用于在不触碰真实全局对象的前提下运行原版后端。         |
+| 术语                     | 含义                                                                           |
+| ------------------------ | ------------------------------------------------------------------------------ |
+| **运行时**               | `src/preload/reactHook/runtime.ts` 中的自包含主世界安装函数。                  |
+| **Shim**                 | `window.__REACT_DEVTOOLS_GLOBAL_HOOK__`，由运行时始终安装并归框架所有。        |
+| **React hook API**       | `window.OpenOrpheus.ReactHook`，消费者唯一的公共入口。                         |
+| **消费者**               | 通过 `register()` 注册的 setup 函数，运行在渲染进程，可返回可选清理函数。      |
+| **Handle**               | `register()` 返回的对象：自动生成或稳定的 id，以及幂等的 `dispose()`。         |
+| **DevTools 后端 facade** | 每个消费者独立的 `window` 代理，用于在不触碰真实全局对象的前提下运行原版后端。 |
 
 ## 流程
 
@@ -59,6 +59,7 @@ API。这里的 React hook 运行在渲染进程主世界，通过
    setup 收到 `react`（Fiber 辅助函数）与 `shim`（renderer/root 读取以及
    commit/unmount/renderer 订阅）。可选 id 只用于日志、重复检测和从其他 preload
    执行环境清理。显式重复 id 会抛错；已释放的 id 可复用；未提供 id 时由框架生成。
+
 5. 消费者在渲染进程中运行自己的代码并闭包引用自己的数据。内置 preload 或插件
    preload realm 通过 `contextBridge.executeInMainWorld` 注入它，数据由注入函数
    自身持有，注册过程不涉及函数源码传输。

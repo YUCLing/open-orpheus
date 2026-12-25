@@ -27,13 +27,13 @@ main world and are registered through `window.OpenOrpheus.ReactHook`.
 
 ## Concepts
 
-| Term                    | Meaning                                                                                                      |
-| ----------------------- | ------------------------------------------------------------------------------------------------------------ |
-| **Runtime**             | The self-contained main-world installer in `src/preload/reactHook/runtime.ts`.                                |
-| **Shim**                | `window.__REACT_DEVTOOLS_GLOBAL_HOOK__`, always installed by the runtime and owned by the framework.         |
-| **React hook API**      | `window.OpenOrpheus.ReactHook`, the only public entry point for consumers.                                    |
-| **Consumer**            | A setup function registered through `register()`. It runs in the renderer and returns an optional cleanup.    |
-| **Handle**              | The object returned by `register()`: a generated or stable id plus an idempotent `dispose()`.                 |
+| Term                        | Meaning                                                                                                    |
+| --------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| **Runtime**                 | The self-contained main-world installer in `src/preload/reactHook/runtime.ts`.                             |
+| **Shim**                    | `window.__REACT_DEVTOOLS_GLOBAL_HOOK__`, always installed by the runtime and owned by the framework.       |
+| **React hook API**          | `window.OpenOrpheus.ReactHook`, the only public entry point for consumers.                                 |
+| **Consumer**                | A setup function registered through `register()`. It runs in the renderer and returns an optional cleanup. |
+| **Handle**                  | The object returned by `register()`: a generated or stable id plus an idempotent `dispose()`.              |
 | **DevTools backend facade** | A per-consumer `window` proxy that runs the stock React DevTools backend without touching the real global. |
 
 ## Flow
@@ -66,6 +66,7 @@ main world and are registered through `window.OpenOrpheus.ReactHook`.
    logs, duplicate detection and cleanup from another preload execution. An
    explicit duplicate id throws; a disposed id can be reused. Without an id,
    the framework generates one.
+
 5. A consumer runs its own code in the renderer and closes over its own data.
    A built-in preload injects it with `contextBridge.executeInMainWorld`; a
    plugin preload realm does the same. The main process never sees function
