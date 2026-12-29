@@ -351,6 +351,11 @@ committed yet. The proxy emits, immediately after the rewritten title:
    used that name;
 3. `xdg_session_v1.restore_toplevel(...)` for a name that is not currently
    held by a live toplevel, or `xdg_session_v1.add_toplevel(...)` while it is.
+   `restore_toplevel` is only legal before the underlying `wl_surface` has ever
+   committed; a surface reused by a new toplevel role (Chromium hides and shows
+   an on-demand window that way) already committed, and Mutter tracks that for
+   the life of the surface. Such a role is added with `add_toplevel` instead,
+   because restoring it would be answered with the fatal `already_mapped` error.
 
 On `xdg_toplevel.destroy` the proxy also destroys that toplevel's
 `xdg_toplevel_session_v1` handle. That releases the handle, not the name: a name
@@ -369,9 +374,11 @@ the first is still alive gets a unique name instead.
 The order matters: `restore_toplevel` must reach the compositor before the
 surface's first commit, and the role transaction may still be holding that
 commit when the title arrives. If the title arrives after the surface has
-already committed, the proxy uses `add_toplevel` instead: it cannot restore a
-mapped surface (`already_mapped` is fatal), but it can still record state for
-the next run.
+already committed — or the surface committed in an earlier toplevel lifetime,
+as it does when Chromium hides and re-shows a window on the same `wl_surface` —
+the proxy uses `add_toplevel` instead: it cannot restore a mapped surface
+(`already_mapped` is fatal), but it can still record state for the next run.
+Only destroying the `wl_surface` clears that fact.
 
 All injected objects (`xdg_session_manager_v1`, `xdg_session_v1`,
 `xdg_toplevel_session_v1`) use ids from the compositor-confirmed recycled pool,
