@@ -20,6 +20,13 @@
 //! is suppressed by the dispatcher. A request that the compositor would answer
 //! with a protocol error kills the display connection, so this module validates
 //! everything it can and simply declines to associate when something is missing.
+//!
+//! `restore_toplevel` is only legal before the first commit of the underlying
+//! `wl_surface`, and Mutter tracks that fact for the life of the surface
+//! (`meta_wayland_surface_has_initial_commit`). A surface that is reused by a
+//! new `xdg_toplevel` — Chromium hides and shows an on-demand window this way —
+//! has already committed, so its new role is added with `add_toplevel` instead;
+//! restoring it would be answered with `already_mapped` and kill the connection.
 
 use std::{
     collections::{HashMap, HashSet},
@@ -261,19 +268,25 @@ pub(crate) fn protocol_available() -> bool {
 /// Record the ordinary toplevel the client just created.
 ///
 /// A surface can carry a new toplevel after an on-demand window is hidden and
-/// shown again. The "already committed" fact belongs to the role object, not
-/// the surface, so a fresh toplevel gets a fresh chance to restore.
+/// shown again. The surface itself is not new, though: a wl_surface that has
+/// already committed keeps that fact in Mutter (`committed_state.is_valid`,
+/// exposed as `meta_wayland_surface_has_initial_commit`), and restoring a
+/// toplevel on such a surface is answered with the fatal `already_mapped`
+/// error. So the committed flag belongs to the wl_surface, not the role
+/// object, and a re-created role on a reused surface must be added instead of
+/// restored.
 pub(crate) fn note_toplevel(conn: &mut WaylandConn, wl_surface: u32, toplevel: u32) {
     let state = state(conn);
     state.real_toplevels.insert(toplevel, wl_surface);
-    state.committed_surfaces.remove(&wl_surface);
 }
 
 /// Record that a toplevel's surface has committed, so a later title uses
-/// `add_toplevel` instead of trying to restore an already-mapped surface.
+/// `add_toplevel` instead of trying to restore an already mapped surface.
 ///
 /// A commit that happened before the role existed does not count: the protocol
-/// names the first commit after the toplevel was created.
+/// names the first commit after the toplevel was created. The flag persists for
+/// the life of the wl_surface, as it does in Mutter; only destroying the
+/// surface clears it.
 pub(crate) fn note_commit(conn: &mut WaylandConn, wl_surface: u32) {
     let state = state(conn);
     if state
@@ -543,6 +556,11 @@ pub(crate) fn on_window_named(
         let incarnation = session.incarnations.saturating_add(1);
         (format!("{name}#{window_id}-{incarnation}"), false, Some(incarnation))
     } else {
+        // `restore_toplevel` is only legal before the first commit of the
+        // underlying wl_surface, and Mutter checks that flag for the surface's
+        // whole life. A surface reused by a new toplevel (Chromium hides and
+        // shows an on-demand window that way) has already committed, so its
+        // new role can only be added.
         (name, !committed, None)
     };
     if !valid_string(&association_name, MAX_NAME_BYTES) {
@@ -727,6 +745,27 @@ mod tests {
     }
 
     #[test]
+    fn a_reused_committed_surface_is_added_not_restored() {
+        // A hidden-and-shown Chromium window reuses its wl_surface for a new
+        // xdg_toplevel. Mutter checks whether the *surface* has ever committed
+        // when `restore_toplevel` arrives, so the second incarnation cannot
+        // restore even though the toplevel role is fresh: that would die with
+        // `already_mapped`.
+        let (_serial, mut conn) = fixture();
+        assert!(!on_window_named(FD, &mut conn, 30, "window-1").is_empty());
+        note_commit(&mut conn, 10);
+        assert!(on_toplevel_destroyed(&mut conn, 30).is_some());
+
+        // The new toplevel has not committed yet, but the surface already has.
+        note_toplevel(&mut conn, 10, 31);
+        let out = on_window_named(FD, &mut conn, 31, "window-1");
+        let messages = crate::linux::wayland::codec::decode(&out.concat()).0;
+        assert_eq!(messages.len(), 2, "the session already exists");
+        assert_eq!(messages[0].opcode, REQ_REMOVE_TOPLEVEL);
+        assert_eq!(messages[1].opcode, REQ_ADD_TOPLEVEL);
+    }
+
+    #[test]
     fn a_window_without_a_name_or_config_is_left_alone() {
         let (_serial, mut conn) = fixture();
         assert!(on_window_named(FD, &mut conn, 30, "unknown").is_empty());
@@ -878,21 +917,22 @@ mod tests {
         assert!(state_ref(&conn).unwrap().associations.is_empty());
 
         // Chromium reuses the same wl_surface when the window is shown again.
-        // The new role object has not committed yet, so it restores the base
-        // name instead of adding a unique one.
+        // The surface already committed, so Mutter refuses to restore the new
+        // toplevel and it is added under the base name instead (the name had
+        // to be removed first because Mutter kept it from the first toplevel).
         note_toplevel(&mut conn, 10, 31);
         let out = on_window_named(FD, &mut conn, 31, "window-1");
         let messages = crate::linux::wayland::codec::decode(&out.concat()).0;
         assert_eq!(messages.len(), 2, "the session already exists");
         assert_eq!(messages[0].opcode, REQ_REMOVE_TOPLEVEL);
-        assert_eq!(messages[1].opcode, REQ_RESTORE_TOPLEVEL);
+        assert_eq!(messages[1].opcode, REQ_ADD_TOPLEVEL);
 
         let mut body = word(53);
         body.extend_from_slice(&word(31));
         body.extend_from_slice(&wl_string("main"));
         assert_eq!(
             messages[1].raw(),
-            test_message(51, REQ_RESTORE_TOPLEVEL, &body).raw()
+            test_message(51, REQ_ADD_TOPLEVEL, &body).raw()
         );
     }
 
