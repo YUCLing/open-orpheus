@@ -122,13 +122,12 @@ export class Av3aEngine {
       s.on("complete", async () => {
         if (this.state?.streamer !== s) return;
         try {
-          const buf = await s.readBuffer();
-          await playCacheManager?.cacheTrack(songId, buf, {
+          await playCacheManager?.cacheTrackFromStream(songId, s.createReadStream(), {
             md5: playInfo.md5,
             bitrate: playInfo.bitrate,
             playInfoStr: playInfo.playInfoStr,
             volumeGain: 0,
-            fileSize: buf.length,
+            fileSize: s.totalLength,
           });
         } catch (error) {
           LOGGER.error({ err: toError(error), songId }, `Failed to cache av3a track`);

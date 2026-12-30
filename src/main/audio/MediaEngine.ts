@@ -102,17 +102,16 @@ export class MediaEngine {
       if (this.state.streamer !== streamer) return;
       if (this.state.playInfo.songId !== songId) return;
       try {
-        const buf = await streamer.readBuffer();
         playCacheManager
-          ?.cacheTrack(songId, buf, {
+          ?.cacheTrackFromStream(songId, streamer.createReadStream(), {
             md5: playInfo.md5,
             bitrate: playInfo.bitrate,
             playInfoStr: playInfo.playInfoStr,
             volumeGain: 0,
-            fileSize: buf.length,
+            fileSize: streamer.totalLength,
           })
           .then(() => {
-            LOGGER.info({ songId, bytes: buf.length }, "Streamed track cached");
+            LOGGER.info({ songId, bytes: streamer.totalLength }, "Streamed track cached");
           })
           .catch((err) => {
             LOGGER.error({ err: toError(err) }, `Failed to cache track`);

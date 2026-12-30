@@ -12,7 +12,7 @@ vi.mock("../../src/main/window", () => ({
   },
 }));
 
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { vol } from "memfs";
@@ -118,6 +118,40 @@ describe("PlayCacheManager.cacheTrack", () => {
     await expect(cache.queryCacheTracks()).resolves.toEqual([
       expect.objectContaining({ songId: "123" }),
     ]);
+  });
+
+  it("caches a track from a stream without buffering the whole file", async () => {
+    const cache = manager();
+    async function* chunks() {
+      yield Buffer.from("audio-");
+      yield Buffer.from("bytes");
+    }
+
+    await cache.cacheTrackFromStream("123", chunks(), trackInfo);
+
+    await expect(readFile(join(CACHE_PATH, "123", "audio"), "utf-8")).resolves.toBe("audio-bytes");
+    const entries = (await readdir(join(CACHE_PATH, "123"))).filter((name) =>
+      name.endsWith(".part")
+    );
+    expect(entries).toEqual([]);
+    await expect(cache.queryCacheTracks()).resolves.toEqual([
+      expect.objectContaining({ songId: "123" }),
+    ]);
+  });
+
+  it("leaves no partial file or index entry when the stream fails", async () => {
+    const cache = manager();
+    async function* failing() {
+      yield Buffer.from("partial");
+      throw new Error("stream broke");
+    }
+
+    await expect(cache.cacheTrackFromStream("123", failing(), trackInfo)).rejects.toThrow(
+      "stream broke"
+    );
+
+    expect(vol.existsSync(join(CACHE_PATH, "123", "audio"))).toBe(false);
+    await expect(cache.queryCacheTracks()).resolves.toEqual([]);
   });
 
   it("notifies the frontend with an update of type 1", async () => {

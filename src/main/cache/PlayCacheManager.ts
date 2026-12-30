@@ -1,9 +1,23 @@
-import { access, mkdir, readdir, readFile, writeFile, rm, statfs } from "node:fs/promises";
+import {
+  access,
+  mkdir,
+  open,
+  readdir,
+  readFile,
+  rename,
+  rm,
+  writeFile,
+  statfs,
+  unlink,
+} from "node:fs/promises";
 import { resolve } from "node:path";
 
 import { mainWindow } from "../window";
 import { sendIfAlive } from "../util/send";
 import { CHANNEL_CALL } from "@shared/channel";
+
+/** Distinguishes concurrent cache writes for the same track within a process. */
+let partialCacheWrites = 0;
 
 // #region Types
 
@@ -185,6 +199,47 @@ export default class PlayCacheManager {
       fileSize: number;
     }
   ): Promise<void> {
+    await this.cacheTrackFromWriter(songId, info, async (write) => {
+      await write(audioBuffer);
+    });
+  }
+
+  /**
+   * Cache a track whose audio arrives as a stream instead of one Buffer.
+   *
+   * A full track is tens to hundreds of megabytes; materialising it in main
+   * memory just to write it out briefly doubles the process footprint. This
+   * copies chunks straight to the cache file and publishes it atomically.
+   */
+  async cacheTrackFromStream(
+    songId: string,
+    audioChunks: AsyncIterable<Uint8Array>,
+    info: {
+      md5: string;
+      bitrate: number;
+      playInfoStr: string;
+      volumeGain: number;
+      fileSize: number;
+    }
+  ): Promise<void> {
+    await this.cacheTrackFromWriter(songId, info, async (write) => {
+      for await (const chunk of audioChunks) {
+        await write(chunk);
+      }
+    });
+  }
+
+  private async cacheTrackFromWriter(
+    songId: string,
+    info: {
+      md5: string;
+      bitrate: number;
+      playInfoStr: string;
+      volumeGain: number;
+      fileSize: number;
+    },
+    writeAudio: (write: (chunk: Uint8Array) => Promise<void>) => Promise<void>
+  ): Promise<void> {
     await this.ready();
 
     const songDir = resolve(this.cachePath, songId);
@@ -207,7 +262,24 @@ export default class PlayCacheManager {
     };
 
     const audioPath = resolve(songDir, "audio");
-    await writeFile(audioPath, audioBuffer);
+    const partialPath = `${audioPath}.${process.pid}.${++partialCacheWrites}.part`;
+    const handle = await open(partialPath, "w");
+    try {
+      await writeAudio(async (chunk) => {
+        let written = 0;
+        while (written < chunk.byteLength) {
+          const { bytesWritten } = await handle.write(chunk, written, chunk.byteLength - written);
+          if (bytesWritten === 0) throw new Error("Failed to write cached audio chunk");
+          written += bytesWritten;
+        }
+      });
+      await handle.close();
+      await rename(partialPath, audioPath);
+    } catch (error) {
+      await handle.close().catch(() => {});
+      await unlink(partialPath).catch(() => {});
+      throw error;
+    }
     await this.writeMeta(songId, meta);
 
     this.trackIndex.set(songId, meta);
