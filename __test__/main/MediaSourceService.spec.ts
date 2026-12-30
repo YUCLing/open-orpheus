@@ -39,10 +39,10 @@ vi.mock("../../src/main/util/path", () => ({
 
 const logger = installLoggerStub();
 
-import { MediaEngine } from "../../src/main/audio/MediaEngine";
+import { MediaSourceService } from "../../src/main/audio/MediaSourceService";
 
 /** An online (URL) play, the only kind that owns a temp file. */
-function urlPlay(url: string): Parameters<MediaEngine["activate"]>[0] {
+function urlPlay(url: string): Parameters<MediaSourceService["activate"]>[0] {
   return { type: 4, musicurl: url, songId: url } as never;
 }
 
@@ -56,9 +56,9 @@ beforeEach(() => {
   hoisted.failing.clear();
 });
 
-describe("MediaEngine.dispose", () => {
+describe("MediaSourceService.dispose", () => {
   it("waits for a deletion an earlier stop() left running", async () => {
-    const engine = new MediaEngine();
+    const engine = new MediaSourceService();
 
     await engine.activate(urlPlay("url-a"));
     await engine.stop(); // Retires url-a without waiting for its deletion.
@@ -84,7 +84,7 @@ describe("MediaEngine.dispose", () => {
   });
 
   it("reports a failed deletion of the current stream, and still resolves", async () => {
-    const engine = new MediaEngine();
+    const engine = new MediaSourceService();
     await engine.activate(urlPlay("url-a"));
     hoisted.failing.add("url-a");
     logger.error.mockClear();
@@ -96,7 +96,7 @@ describe("MediaEngine.dispose", () => {
   });
 
   it("reports a failed deletion that stop() left running", async () => {
-    const engine = new MediaEngine();
+    const engine = new MediaSourceService();
     await engine.activate(urlPlay("url-a"));
     hoisted.failing.add("url-a");
     logger.error.mockClear();
@@ -108,7 +108,7 @@ describe("MediaEngine.dispose", () => {
   });
 
   it("resolves when nothing is playing", async () => {
-    const engine = new MediaEngine();
+    const engine = new MediaSourceService();
 
     await expect(engine.dispose()).resolves.toBeUndefined();
   });

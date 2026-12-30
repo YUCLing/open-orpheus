@@ -3,15 +3,15 @@
 /**
  * Playback worklet for the AV3A decode path.
  *
- * The main process decodes AV3A to PCM16 on a worker thread and forwards each
- * frame over the `av3a` typed bridge. This worklet converts nothing — it
- * receives already-stereo interleaved Float32 blocks through its port, queues
- * them, and renders exactly 128 samples per callback. It reports consumed
- * frames back to the main thread so the player can compute an accurate
- * `currentTime` and apply decode backpressure.
+ * The renderer converts decoded frames (already in the output channel layout
+ * and sample rate) and pushes interleaved Float32 blocks through this port.
+ * The worklet queues them and renders exactly 128 samples per callback across
+ * however many output channels the node was created with. It reports consumed
+ * frames back so the player can compute an accurate `currentTime` and apply
+ * decode backpressure.
  *
  * Messages:
- *   -> { type: "pcm", data: Float32Array }  interleaved stereo, transferable
+ *   -> { type: "pcm", data: Float32Array, channels: number }  interleaved, transferable
  *   -> { type: "pause" }                     stop consuming (render silence)
  *   -> { type: "resume" }
  *   -> { type: "reset" }
@@ -21,8 +21,9 @@
 const REPORT_EVERY_FRAMES = 1024;
 
 type PcmBlock = {
-  l: Float32Array;
-  r: Float32Array;
+  data: Float32Array;
+  channels: number;
+  frames: number;
   pos: number;
 };
 
@@ -31,11 +32,14 @@ class Av3aPlayerProcessor extends AudioWorkletProcessor {
   private consumedSinceReport = 0;
   /** While paused, render silence and do NOT consume (playhead stays frozen). */
   private paused = false;
+  private readonly outputChannels: number;
 
-  constructor() {
+  constructor(options?: AudioWorkletNodeOptions) {
     super();
+    const configured = options?.outputChannelCount?.[0];
+    this.outputChannels = configured && configured > 0 ? configured : 2;
     this.port.onmessage = (e: MessageEvent) => {
-      const msg = e.data as { type: string; data?: Float32Array };
+      const msg = e.data as { type: string; data?: Float32Array; channels?: number };
       if (!msg) return;
       if (msg.type === "reset") {
         this.blocks = [];
@@ -51,39 +55,32 @@ class Av3aPlayerProcessor extends AudioWorkletProcessor {
         return;
       }
       if (msg.type === "pcm" && msg.data) {
-        this.push(msg.data);
+        this.push(msg.data, msg.channels ?? this.outputChannels);
       }
     };
   }
 
-  private push(interleaved: Float32Array): void {
-    const frames = Math.floor(interleaved.length / 2);
+  private push(interleaved: Float32Array, channels: number): void {
+    const ch = channels > 0 ? Math.floor(channels) : this.outputChannels;
+    const frames = Math.floor(interleaved.length / ch);
     if (frames <= 0) return;
-    const l = new Float32Array(frames);
-    const r = new Float32Array(frames);
-    for (let i = 0; i < frames; i++) {
-      l[i] = interleaved[i * 2];
-      r[i] = interleaved[i * 2 + 1];
-    }
-    this.blocks.push({ l, r, pos: 0 });
+    // Copy into an owned buffer: the transferred ArrayBuffer is detached in the
+    // worker but the underlying sample array stays valid.
+    this.blocks.push({ data: interleaved, channels: ch, frames, pos: 0 });
   }
 
   process(_inputs: Float32Array[][], outputs: Float32Array[][]): boolean {
     const output = outputs[0];
-    if (!output) return true;
+    if (!output || output.length === 0) return true;
 
-    const left = output[0];
-    const right = output[1] ?? output[0];
-    const length = left.length;
+    const channelCount = output.length;
+    const length = output[0].length;
 
     // Paused: render silence without consuming or reporting, so the playhead
     // stays frozen while the shared AudioContext keeps running (other graph
     // nodes — effects, honeypot — stay alive).
     if (this.paused) {
-      for (let i = 0; i < length; i++) {
-        left[i] = 0;
-        right[i] = 0;
-      }
+      for (let c = 0; c < channelCount; c++) output[c].fill(0);
       return true;
     }
 
@@ -91,21 +88,31 @@ class Av3aPlayerProcessor extends AudioWorkletProcessor {
     while (produced < length) {
       const head = this.blocks[0];
       if (!head) break;
-      const available = head.l.length - head.pos;
+      const available = head.frames - head.pos;
       const take = Math.min(length - produced, available);
-      left.set(head.l.subarray(head.pos, head.pos + take), produced);
-      right.set(head.r.subarray(head.pos, head.pos + take), produced);
+      const copyChannels = Math.min(channelCount, head.channels);
+      for (let c = 0; c < copyChannels; c++) {
+        const plane = output[c];
+        const base = head.pos * head.channels + c;
+        for (let i = 0; i < take; i++) {
+          plane[produced + i] = head.data[base + i * head.channels];
+        }
+      }
+      // Channels the block does not provide stay silent (outputs are zeroed
+      // below only for the underrun tail; clear them for this block segment).
+      for (let c = copyChannels; c < channelCount; c++) {
+        output[c].fill(0, produced, produced + take);
+      }
       head.pos += take;
       produced += take;
-      if (head.pos >= head.l.length) {
+      if (head.pos >= head.frames) {
         this.blocks.shift();
       }
     }
 
     // Underrun: output silence until more PCM arrives.
-    for (let i = produced; i < length; i++) {
-      left[i] = 0;
-      right[i] = 0;
+    for (let c = 0; c < channelCount; c++) {
+      output[c].fill(0, produced);
     }
 
     this.consumedSinceReport += produced;

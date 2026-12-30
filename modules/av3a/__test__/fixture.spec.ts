@@ -31,6 +31,7 @@ interface DecodedFrame {
   frameIndex?: number;
   sampleRate?: number;
   channels?: number;
+  channelConfig?: string | null;
 }
 
 test("decodes a real stereo fixture and closes idempotently", () => {
@@ -66,12 +67,17 @@ test("decodes a real stereo fixture and closes idempotently", () => {
       expect(bytes.byteLength).toBe(4_096);
       expect(frame.sampleRate).toBe(48_000);
       expect(frame.channels).toBe(2);
+      expect(frame.channelConfig).toBe("stereo");
     }
   }
 
   expect(frames).toBe(info.frameCount);
   expect(samples).toBe(96_256);
   expect(hasAudio).toBe(true);
+
+  const done = decoder.decodeNext() as DecodedFrame;
+  expect(done.done).toBe(true);
+  expect(done.channelConfig).toBeNull();
 
   decoder.close();
   expect(() => decoder.close()).not.toThrow();

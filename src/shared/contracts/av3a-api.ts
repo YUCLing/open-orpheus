@@ -1,9 +1,14 @@
-import type { AudioPlayInfo } from "@preload/Player";
+import type { AudioPlayInfo } from "@shared/audio/types";
 
 /** Track metadata reported once the AV3A track has been indexed (`moov`). */
 export interface Av3aTrackInfo {
   sampleRate: number;
   channels: number;
+  /**
+   * AV3A channel-configuration name (e.g. `stereo`, `5.1`, `7.1.4`, `HOA2`),
+   * learned from the first decoded frame. Absent until that frame exists.
+   */
+  channelConfig?: string | null;
   frameCount: number;
   durationSeconds: number;
   mediaStart: number;

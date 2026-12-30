@@ -1,4 +1,4 @@
-import type { AudioPlayInfo } from "../../preload/Player";
+import type { AudioPlayInfo } from "@shared/audio/types";
 import { mainWindow } from "../window";
 import { sendIfAlive } from "../util/send";
 import { normalizePath } from "../util/path";
@@ -22,11 +22,11 @@ type Av3aPlaybackState = {
 /**
  * Main-process manager for AV3A playback: a decode utility process plus the
  * file it reads (a streamed temp file or a local one). Distinct from
- * `MediaEngine` (the media-element engine): AV3A is never served over
+ * `MediaSourceService` (the media-element source): AV3A is never served over
  * `audio://audio`; PCM and renderer flow control travel on a direct
  * renderer<->utility channel.
  */
-export class Av3aEngine {
+export class Av3aPlaybackHost {
   private state: Av3aPlaybackState | null = null;
   /** Monotonic sequence for AV3A start requests (only the newest may win). */
   private requestSeq = 0;

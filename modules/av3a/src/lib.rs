@@ -242,12 +242,14 @@ impl Av3aM4aDecoder {
             }
 
             let config = decoder.config();
+            let channel_config = config.channel_config.map(|value| value.to_string());
             return pcm_frame(
                 env,
                 &inner.pcm,
                 frame_index as f64,
                 f64::from(config.sample_rate),
                 f64::from(config.channels),
+                channel_config.as_deref(),
             );
         }
     }
@@ -271,6 +273,7 @@ fn done_frame<'env>(env: &'env Env, frame_count: f64) -> Result<Object<'env>> {
     result.set("frameIndex", frame_count)?;
     result.set("sampleRate", 0.0)?;
     result.set("channels", 0.0)?;
+    result.set("channelConfig", Null.into_unknown(env)?)?;
     Ok(result)
 }
 
@@ -280,6 +283,7 @@ fn pcm_frame<'env>(
     frame_index: f64,
     sample_rate: f64,
     channels: f64,
+    channel_config: Option<&str>,
 ) -> Result<Object<'env>> {
     let mut bytes = Vec::with_capacity(samples.len() * 2);
     for sample in samples {
@@ -292,6 +296,7 @@ fn pcm_frame<'env>(
     result.set("frameIndex", frame_index)?;
     result.set("sampleRate", sample_rate)?;
     result.set("channels", channels)?;
+    result.set("channelConfig", channel_config.map(|v| v.to_owned()))?;
     Ok(result)
 }
 

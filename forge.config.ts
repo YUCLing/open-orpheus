@@ -154,6 +154,11 @@ const config: ForgeConfig = {
           config: "vite.worklets.config.ts",
           target: "preload",
         },
+        {
+          entry: "src/worklets/channel-probe.ts",
+          config: "vite.worklets.config.ts",
+          target: "preload",
+        },
       ],
       renderer: [
         {
