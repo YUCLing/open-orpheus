@@ -12,6 +12,7 @@ import { client } from "../request";
 import ChunkTracker from "./ChunkTracker";
 import DownloadScheduler from "./DownloadScheduler";
 import StorageManager from "./StorageManager";
+import type { ByteRangeSource } from "./ByteRangeSource";
 
 export type OnlineStreamerEvents = {
   progress: { loaded: number; total: number };
@@ -28,15 +29,10 @@ type SourceMetadata = {
   mimeType: string;
 };
 
-type RequestRange = {
-  start: number;
-  end: number;
-};
-
 const DEFAULT_TOLERANCE_THRESHOLD = 512 * 1024;
 const DEFAULT_MIME_TYPE = "application/octet-stream";
 
-export class OnlineStreamer extends Emittery<OnlineStreamerEvents> {
+export class OnlineStreamer extends Emittery<OnlineStreamerEvents> implements ByteRangeSource {
   public static tempDir = join(tmpdir(), "onlinestreamer");
   private static readonly activeTempFiles = new Set<string>();
 
@@ -50,11 +46,19 @@ export class OnlineStreamer extends Emittery<OnlineStreamerEvents> {
   private readonly metaAbortController = new AbortController();
   private readonly metaReadyPromise: Promise<void>;
   private readonly emittedErrors = new WeakSet<Error>();
-  private mimeType = DEFAULT_MIME_TYPE;
+  private _mimeType = DEFAULT_MIME_TYPE;
   private _destroyed = false;
 
   get destroyed(): boolean {
     return this._destroyed;
+  }
+
+  get path(): string {
+    return this.tempFilePath;
+  }
+
+  get mimeType(): string {
+    return this._mimeType;
   }
 
   static async cleanup() {
@@ -93,56 +97,6 @@ export class OnlineStreamer extends Emittery<OnlineStreamerEvents> {
     this.metaReadyPromise.catch((error: unknown) => this.emitError(toError(error)));
   }
 
-  async handleRequest(request: Request) {
-    try {
-      await this.metaReadyPromise;
-      if (this._destroyed) {
-        return new Response("OnlineStreamer has been destroyed", {
-          status: 410,
-        });
-      }
-
-      const rangeHeader = request.headers.get("range");
-      const isRangeRequest = rangeHeader !== null;
-      const { start: reqStart, end: reqEnd } = parseRequestRange(rangeHeader, this.totalLength);
-      const chunkLength = reqEnd - reqStart;
-      const session = this.scheduler.createUrgentSession(request.signal);
-      const iterator = this.scheduler.streamUrgent(reqStart, reqEnd, session.signal);
-      const body = asyncIteratorToReadableStream(iterator, {
-        onCancel: session.abort,
-        onClose: session.close,
-      });
-      const headers = new Headers({
-        "Accept-Ranges": "bytes",
-        "Content-Type": this.mimeType,
-        "Content-Length": chunkLength.toString(),
-      });
-
-      if (isRangeRequest) {
-        headers.set("Content-Range", `bytes ${reqStart}-${reqEnd - 1}/${this.totalLength}`);
-      }
-
-      return new Response(body, {
-        status: isRangeRequest ? 206 : 200,
-        headers,
-      });
-    } catch (error) {
-      if (error instanceof RangeNotSatisfiableError) {
-        return new Response("Range Not Satisfiable", {
-          status: 416,
-          headers: {
-            "Accept-Ranges": "bytes",
-            "Content-Range": `bytes */${this.totalLength}`,
-          },
-        });
-      }
-
-      const normalizedError = toError(error);
-      this.emitError(normalizedError);
-      return new Response(normalizedError.message, { status: 500 });
-    }
-  }
-
   getDownloadedIntervals() {
     this.assertNotDestroyed();
     return this.tracker.getIntervals();
@@ -157,6 +111,10 @@ export class OnlineStreamer extends Emittery<OnlineStreamerEvents> {
    */
   downloadedPrefixEnd() {
     return this.tracker.getDownloadedEnd(0, this.totalLength);
+  }
+
+  prefixEnd(): number {
+    return this.downloadedPrefixEnd();
   }
 
   /** Resolves once the source metadata (total length) is known. */
@@ -191,6 +149,29 @@ export class OnlineStreamer extends Emittery<OnlineStreamerEvents> {
     }
   }
 
+  ensureRange(start: number, end: number, signal?: AbortSignal): Promise<void> {
+    return this.ensureRangeDownloaded(start, end, signal);
+  }
+
+  async *readRange(start: number, end: number, signal?: AbortSignal): AsyncIterable<Uint8Array> {
+    this.assertNotDestroyed();
+    await this.metaReadyPromise;
+    this.assertNotDestroyed();
+
+    const range = this.normalizeReadRange(start, end);
+    if (range.end <= range.start) return;
+
+    const session = this.scheduler.createUrgentSession(signal);
+    let completed = false;
+    try {
+      yield* this.scheduler.streamUrgent(range.start, range.end, session.signal);
+      completed = true;
+    } finally {
+      if (!completed) session.abort();
+      session.close();
+    }
+  }
+
   async readBuffer(start?: number, end?: number) {
     this.assertNotDestroyed();
     await this.metaReadyPromise;
@@ -220,13 +201,17 @@ export class OnlineStreamer extends Emittery<OnlineStreamerEvents> {
     }
   }
 
+  dispose(): Promise<void> {
+    return this.destroy();
+  }
+
   private async prepare() {
     await mkdir(OnlineStreamer.tempDir, { recursive: true });
     await this.storage.open();
 
     const metadata = await this.fetchMetadata();
     this.totalLength = metadata.totalLength;
-    this.mimeType = metadata.mimeType;
+    this._mimeType = metadata.mimeType;
 
     await this.storage.setLength(this.totalLength);
     LOGGER.info({ totalLength: this.totalLength, mimeType: this.mimeType }, "Online stream ready");
@@ -380,87 +365,6 @@ export class OnlineStreamer extends Emittery<OnlineStreamerEvents> {
 }
 
 export default OnlineStreamer;
-
-class RangeNotSatisfiableError extends Error {}
-
-function parseRequestRange(rangeHeader: string | null, totalLength: number) {
-  if (!rangeHeader) return { start: 0, end: totalLength };
-
-  const match = /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim());
-  if (!match) throw new RangeNotSatisfiableError();
-
-  const [, startText, endText] = match;
-  if (!startText && !endText) throw new RangeNotSatisfiableError();
-
-  let start: number;
-  let end: number;
-
-  if (!startText) {
-    const suffixLength = Number.parseInt(endText, 10);
-    if (!Number.isFinite(suffixLength) || suffixLength <= 0) {
-      throw new RangeNotSatisfiableError();
-    }
-    start = Math.max(0, totalLength - suffixLength);
-    end = totalLength;
-  } else {
-    start = Number.parseInt(startText, 10);
-    const parsedEnd = endText ? Number.parseInt(endText, 10) + 1 : undefined;
-    end = parsedEnd ?? totalLength;
-  }
-
-  if (!Number.isFinite(start) || !Number.isFinite(end)) {
-    throw new RangeNotSatisfiableError();
-  }
-
-  start = normalizeBoundary(start);
-  end = normalizeBoundary(end);
-
-  if (start >= totalLength || end <= start) {
-    throw new RangeNotSatisfiableError();
-  }
-
-  return {
-    start,
-    end: Math.min(end, totalLength),
-  } satisfies RequestRange;
-}
-
-function asyncIteratorToReadableStream(
-  iterator: AsyncIterator<Buffer>,
-  hooks: {
-    onCancel: (reason?: unknown) => void;
-    onClose: () => void;
-  }
-) {
-  let closed = false;
-
-  return new ReadableStream<Uint8Array>({
-    async pull(controller) {
-      try {
-        const next = await iterator.next();
-        if (next.done) {
-          closed = true;
-          hooks.onClose();
-          controller.close();
-          return;
-        }
-
-        controller.enqueue(next.value);
-      } catch (error) {
-        closed = true;
-        hooks.onClose();
-        controller.error(error);
-      }
-    },
-    async cancel(reason) {
-      if (closed) return;
-      closed = true;
-      hooks.onCancel(reason);
-      await iterator.return?.();
-      hooks.onClose();
-    },
-  });
-}
 
 function parseContentLength(value: string | string[] | undefined) {
   const text = firstHeaderValue(value);

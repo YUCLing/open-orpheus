@@ -1,23 +1,19 @@
 import { toError } from "@shared/util/error";
 
+import type { ByteRangeSource } from "../audio/ByteRangeSource";
 import type { Av3aDecodeExecutor, Av3aDecodedFrame, Av3aSampleRange, Av3aTrackInfo } from "./types";
 
 /**
  * Source abstraction over anything that can supply an AV3A-in-M4A file that
- * may still be downloading. `OnlineStreamer` satisfies this interface: the
- * sparse temp file grows in place, `prefixEnd()` reports how many contiguous
- * bytes are readable, and `ensureRange()` downloads a byte range urgently.
+ * may still be downloading. It is the subset of `ByteRangeSource` the decode
+ * session needs: the sparse temp file grows in place, `prefixEnd()` reports how
+ * many contiguous bytes are readable, and `ensureRange()` downloads a byte
+ * range urgently.
  */
-export type Av3aM4aSource = {
-  /** Absolute path to the (possibly partial) M4A/MP4 file. */
-  path: string;
-  /** Total expected file size in bytes. */
-  totalLength: number;
-  /** Contiguous downloaded prefix length starting at byte 0. */
-  prefixEnd(): number;
-  /** Download `[start, end)` and resolve once the bytes are on disk. */
-  ensureRange(start: number, end: number, signal?: AbortSignal): Promise<void>;
-};
+export type Av3aM4aSource = Pick<
+  ByteRangeSource,
+  "path" | "totalLength" | "prefixEnd" | "ensureRange"
+>;
 
 /** `pts` is the presentation timestamp of the frame in milliseconds. */
 export type Av3aPcmFrame = Av3aDecodedFrame & { pts: number };
