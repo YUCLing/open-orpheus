@@ -3,11 +3,18 @@ import { client } from "../request";
 
 import type ChunkTracker from "./ChunkTracker";
 import type StorageManager from "./StorageManager";
+import { selectBackgroundGap } from "./DownloadPriority";
+import PlaybackCursor from "./PlaybackCursor";
 
 type GotStream = ReturnType<typeof client.stream>;
 
 const BACKGROUND_RETRY_MIN_DELAY = 1000;
 const BACKGROUND_RETRY_MAX_DELAY = 15_000;
+export const BACKGROUND_SEGMENT_BYTES = 1024 * 1024;
+
+class BackgroundRetargetError extends Error {
+  readonly code = "BACKGROUND_RETARGET";
+}
 
 type HttpStatusError = Error & {
   statusCode?: number;
@@ -65,6 +72,9 @@ export default class DownloadScheduler {
   private urgentRangeVersion = 0;
   private backgroundRetryDelay = BACKGROUND_RETRY_MIN_DELAY;
   private readonly urgentRangeWaiters = new Set<() => void>();
+  private readonly cursor: PlaybackCursor;
+  private rangeSupported = true;
+  private activeBackgroundController: AbortController | null = null;
 
   constructor(options: DownloadSchedulerOptions) {
     this.url = options.url;
@@ -75,6 +85,7 @@ export default class DownloadScheduler {
     this.onProgress = options.onProgress;
     this.onComplete = options.onComplete;
     this.onError = options.onError;
+    this.cursor = new PlaybackCursor(() => this.getTotalLength());
   }
 
   startBackground() {
@@ -114,6 +125,12 @@ export default class DownloadScheduler {
   }
 
   async *streamUrgent(start: number, end: number, signal: AbortSignal) {
+    const observation = this.cursor.observeReadStart(start, end);
+    if (observation.confirmedSeek) {
+      this.retargetBackground();
+    }
+    const advanceCursor = observation.kind === "confirmed";
+
     let cursor = start;
 
     while (cursor < end) {
@@ -126,6 +143,7 @@ export default class DownloadScheduler {
           yield chunk;
         }
         cursor = hitEnd;
+        if (advanceCursor) this.cursor.observeProgress(cursor);
         continue;
       }
 
@@ -143,6 +161,7 @@ export default class DownloadScheduler {
         for await (const chunk of this.downloadRange(cursor, missEnd, "urgent", signal)) {
           received += chunk.byteLength;
           cursor += chunk.byteLength;
+          if (advanceCursor) this.cursor.observeProgress(cursor);
           urgentRange.start = cursor;
           urgentRange.end = this.getUrgentReservedEnd(cursor, missEnd);
           this.notifyUrgentRangeChanged();
@@ -196,14 +215,23 @@ export default class DownloadScheduler {
       }
 
       const { gap } = gapResult;
+      const segment = this.rangeSupported
+        ? this.boundBackgroundSegment(gap, this.cursor.cursor)
+        : { start: 0, end: totalLength };
+      const controller = new AbortController();
+      this.activeBackgroundController = controller;
+      const signal = AbortSignal.any([this.backgroundController.signal, controller.signal]);
       try {
         for await (const _chunk of this.downloadRange(
-          gap.start,
-          gap.end,
+          segment.start,
+          segment.end,
           "background",
-          this.backgroundController.signal
+          signal
         )) {
           // The background worker only persists bytes and updates the tracker.
+        }
+        if (controller.signal.aborted && isBackgroundRetarget(controller.signal.reason)) {
+          continue;
         }
         this.backgroundRetryDelay = BACKGROUND_RETRY_MIN_DELAY;
       } catch (error) {
@@ -220,6 +248,10 @@ export default class DownloadScheduler {
           this.backgroundRetryDelay * 2,
           BACKGROUND_RETRY_MAX_DELAY
         );
+      } finally {
+        if (this.activeBackgroundController === controller) {
+          this.activeBackgroundController = null;
+        }
       }
     }
   }
@@ -229,35 +261,46 @@ export default class DownloadScheduler {
     if (gaps.length === 0) return { type: "complete" };
 
     const activeUrgentRange = this.activeUrgentRange;
-    if (
-      !activeUrgentRange ||
-      activeUrgentRange.signal.aborted ||
-      activeUrgentRange.end <= activeUrgentRange.start
-    ) {
-      return { type: "gap", gap: gaps[0] };
+    const reserved =
+      activeUrgentRange &&
+      !activeUrgentRange.signal.aborted &&
+      activeUrgentRange.end > activeUrgentRange.start
+        ? { start: activeUrgentRange.start, end: activeUrgentRange.end }
+        : null;
+    const selection = selectBackgroundGap(gaps, this.cursor.cursor, reserved);
+    if (selection.type === "complete") return { type: "complete" };
+    if (selection.type === "blocked") {
+      return { type: "blocked", version: this.urgentRangeVersion };
+    }
+    return selection;
+  }
+
+  private boundBackgroundSegment(
+    gap: { start: number; end: number },
+    cursor: number | null
+  ): { start: number; end: number } {
+    if (cursor !== null && gap.end <= cursor) {
+      // Backfill behind the cursor nearest-first.
+      return {
+        start: Math.max(gap.start, gap.end - BACKGROUND_SEGMENT_BYTES),
+        end: gap.end,
+      };
     }
 
-    for (const gap of gaps) {
-      if (gap.end <= activeUrgentRange.start || gap.start >= activeUrgentRange.end) {
-        return { type: "gap", gap };
-      }
+    return {
+      start: gap.start,
+      end: Math.min(gap.end, gap.start + BACKGROUND_SEGMENT_BYTES),
+    };
+  }
 
-      if (activeUrgentRange.end < gap.end) {
-        return {
-          type: "gap",
-          gap: { start: activeUrgentRange.end, end: gap.end },
-        };
-      }
+  private retargetBackground() {
+    if (!this.rangeSupported) return;
+    const controller = this.activeBackgroundController;
+    if (!controller || controller.signal.aborted) return;
 
-      if (gap.start < activeUrgentRange.start) {
-        return {
-          type: "gap",
-          gap: { start: gap.start, end: activeUrgentRange.start },
-        };
-      }
-    }
-
-    return { type: "blocked", version: this.urgentRangeVersion };
+    controller.abort(
+      new BackgroundRetargetError("Playback position moved; re-ranking background download")
+    );
   }
 
   private getUrgentReservedEnd(start: number, limit: number) {
@@ -320,7 +363,33 @@ export default class DownloadScheduler {
     this.activeRequests.add(request);
 
     try {
-      await this.waitForRangeResponse(request, start, end);
+      const responseKind = await this.waitForRangeResponse(request, start, end);
+      let effectiveEnd = end;
+      let allowOverlap = false;
+
+      if (responseKind === "whole") {
+        if (start === 0) {
+          if (mode === "background") {
+            this.rangeSupported = false;
+            effectiveEnd = this.getTotalLength();
+            // A range-less server returns the full file for every request;
+            // consume it through the end and overwrite any already-fetched
+            // bytes rather than treating them as a collision.
+            allowOverlap = true;
+          }
+        } else if (mode === "background") {
+          this.rangeSupported = false;
+          request.destroy();
+          return;
+        } else {
+          request.destroy();
+          const error = new Error(
+            `Remote source rejected range ${start}-${end - 1}: 200`
+          ) as HttpStatusError;
+          error.statusCode = 200;
+          throw error;
+        }
+      }
 
       for await (const rawChunk of request) {
         if (signal.aborted || this.destroyed) {
@@ -330,19 +399,19 @@ export default class DownloadScheduler {
         }
 
         let chunk = Buffer.from(rawChunk as Uint8Array);
-        if (offset + chunk.byteLength > end) {
-          chunk = chunk.subarray(0, end - offset);
+        if (offset + chunk.byteLength > effectiveEnd) {
+          chunk = chunk.subarray(0, effectiveEnd - offset);
         }
 
         if (chunk.byteLength === 0) break;
 
-        if (mode === "urgent" && this.tracker.getDownloadedEnd(offset, end) > offset) {
+        if (mode === "urgent" && this.tracker.getDownloadedEnd(offset, effectiveEnd) > offset) {
           stopReason = "collision";
           request.destroy();
           return;
         }
 
-        const writeResult = await this.checkBeforeWrite(offset, chunk, end);
+        const writeResult = await this.checkBeforeWrite(offset, chunk, effectiveEnd, allowOverlap);
         if (writeResult === "collision") {
           stopReason = "collision";
           request.destroy();
@@ -354,7 +423,7 @@ export default class DownloadScheduler {
           yield chunk;
         }
 
-        if (offset >= end) {
+        if (offset >= effectiveEnd) {
           request.destroy();
           return;
         }
@@ -369,17 +438,16 @@ export default class DownloadScheduler {
   }
 
   private waitForRangeResponse(request: GotStream, start: number, end: number) {
-    return new Promise<void>((resolve, reject) => {
+    return new Promise<"range" | "whole">((resolve, reject) => {
       let settled = false;
 
       request.once("response", (response) => {
-        const totalLength = this.getTotalLength();
         const acceptsRange = response.statusCode === 206;
-        const acceptsWholeBody = response.statusCode === 200 && start === 0 && end === totalLength;
+        const acceptsWholeBody = response.statusCode === 200;
 
         if (acceptsRange || acceptsWholeBody) {
           settled = true;
-          resolve();
+          resolve(acceptsRange ? "range" : "whole");
           return;
         }
 
@@ -400,11 +468,18 @@ export default class DownloadScheduler {
     });
   }
 
-  private async checkBeforeWrite(offset: number, chunk: Buffer, rangeEnd: number) {
+  private async checkBeforeWrite(
+    offset: number,
+    chunk: Buffer,
+    rangeEnd: number,
+    allowOverlap = false
+  ) {
     const writeTask = this.writeChain.then(async () => {
-      const collisionSpan = this.tracker.getDownloadedSpanFrom(offset, rangeEnd);
-      if (collisionSpan > 0 && collisionSpan >= this.toleranceThreshold) {
-        return "collision" as const;
+      if (!allowOverlap) {
+        const collisionSpan = this.tracker.getDownloadedSpanFrom(offset, rangeEnd);
+        if (collisionSpan > 0 && collisionSpan >= this.toleranceThreshold) {
+          return "collision" as const;
+        }
       }
 
       await this.storage.write(offset, chunk);
@@ -446,6 +521,10 @@ function isFatalBackgroundError(error: Error) {
     code === "EMFILE" ||
     code === "ENFILE"
   );
+}
+
+function isBackgroundRetarget(reason: unknown): boolean {
+  return reason instanceof BackgroundRetargetError;
 }
 
 function delay(ms: number, signal: AbortSignal) {
