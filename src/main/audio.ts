@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { Protocol } from "electron";
 import mime from "mime";
 
-import type { AudioPlayInfo } from "../preload/Player";
+import type { AudioPlayInfo } from "@shared/audio/types";
 import { sanitizeRelativePath } from "./util/path";
 import { data as dataDir, pack as packageDir } from "./folders";
 import { events as lifecycleEvents, registerShutdownTask } from "./lifecycle";
@@ -14,31 +14,31 @@ import { toError } from "@shared/util/error";
 import { decodeNcae } from "./ncae";
 import { registerIpcHandlers } from "./bridge/register";
 import type { Av3aContract } from "@shared/contracts/av3a-api";
-import { MediaEngine } from "./audio/MediaEngine";
-import { Av3aEngine } from "./av3a/Av3aEngine";
+import { MediaSourceService } from "./audio/MediaSourceService";
+import { Av3aPlaybackHost } from "./av3a/Av3aPlaybackHost";
 import { isAv3aFile } from "./av3a/detect";
 
 /**
- * The two playback engines are distinct and mutually exclusive. The renderer
+ * The two playback sources are distinct and mutually exclusive. The renderer
  * is the router: `Player` sniffs/classifies the play info and tells us which
- * engine a load targets. Each engine owns its whole lifecycle:
- *  - `MediaEngine` serves the hidden `<audio>` element over `audio://audio`.
- *  - `Av3aEngine` runs the AV3A decode utility process (direct renderer
+ * source service a load targets. Each source service owns its whole lifecycle:
+ *  - `MediaSourceService` serves the hidden `<audio>` element over `audio://audio`.
+ *  - `Av3aPlaybackHost` runs the AV3A decode utility process (direct renderer
  *    channel) and is started by the renderer through the `av3a` bridge.
- * This module only wires them to IPC + the protocol; it holds no engine state.
+ * This module only wires them to IPC + the protocol; it holds no source state.
  */
-const mediaEngine = new MediaEngine();
-const av3aEngine = new Av3aEngine();
+const mediaSourceService = new MediaSourceService();
+const av3aPlaybackHost = new Av3aPlaybackHost();
 
 /**
- * Stop both engines and wait for the media engine's streamer to delete its temp
+ * Stop both source services and wait for the media source service's streamer to delete its temp
  * file. Without this the file is only reclaimed by the next launch's cleanup.
  */
 registerShutdownTask({
-  name: "audio-engines",
+  name: "audio-sources",
   run: async () => {
-    await av3aEngine.stop();
-    await mediaEngine.dispose();
+    await av3aPlaybackHost.stop();
+    await mediaSourceService.dispose();
   },
 });
 
@@ -92,7 +92,7 @@ export default function registerAudioStreamerScheme(protocol: Protocol) {
         }
       }
       case "audio": {
-        return mediaEngine.serve(request);
+        return mediaSourceService.serve(request);
       }
       case "resource": {
         const type = mime.getType(requestUrl.pathname);
@@ -164,40 +164,40 @@ lifecycleEvents.on("mainwindowcreated", (e) => {
   mainWindow.webContents.ipc.handle(
     "audio.updatePlayInfo",
     async (_event, playInfo: AudioPlayInfo | null, engine: "media" | "av3a") => {
-      // A new load always retires the previous engine first. Stopping either is
+      // A new load always retires the previous source service first. Stopping either is
       // cheap when idle. The renderer awaits this handler before starting the
-      // new engine, so this retirement always lands before it.
-      void av3aEngine.stop();
-      void mediaEngine.stop();
+      // new source service, so this retirement always lands before it.
+      void av3aPlaybackHost.stop();
+      void mediaSourceService.stop();
       if (!playInfo) return;
 
       // The renderer is the router (it sniffs local files / reads
-      // `audioFormat`) and tells us which engine this load targets; main never
+      // `audioFormat`) and tells us which source service this load targets; main never
       // re-derives it. AV3A is decoded by a dedicated utility process
-      // (Av3aEngine) and started by the renderer through the `av3a` bridge once
+      // (Av3aPlaybackHost) and started by the renderer through the `av3a` bridge once
       // its worklet + channel are ready, so nothing is registered here — the
       // <audio> element is never pointed at an AV3A stream.
       if (engine === "av3a") {
         LOGGER.debug(
           { songId: playInfo.songId, source: playInfo.type === 4 ? "url" : "local" },
-          "Routing playback to the AV3A engine"
+          "Routing playback to the AV3A playback host"
         );
         return;
       }
       LOGGER.debug(
         { songId: playInfo.songId, source: playInfo.type === 4 ? "url" : "local" },
-        "Routing playback to the media engine"
+        "Routing playback to the media source service"
       );
-      await mediaEngine.activate(playInfo);
+      await mediaSourceService.activate(playInfo);
     }
   );
 
   registerIpcHandlers<Av3aContract>(mainWindow.webContents, "av3a", {
     start: async (_event, playInfo: AudioPlayInfo) => {
-      await av3aEngine.start(playInfo);
+      await av3aPlaybackHost.start(playInfo);
     },
     stop: async () => {
-      await av3aEngine.stop();
+      await av3aPlaybackHost.stop();
     },
   });
 });

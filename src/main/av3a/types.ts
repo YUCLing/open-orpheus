@@ -26,6 +26,7 @@ export type Av3aDecodedFrame =
       frameIndex: number;
       sampleRate: 0;
       channels: 0;
+      channelConfig?: null;
       data: null;
     }
   | {
@@ -33,6 +34,7 @@ export type Av3aDecodedFrame =
       frameIndex: number;
       sampleRate: number;
       channels: number;
+      channelConfig?: string | null;
       data: ArrayBuffer;
     };
 

@@ -79,6 +79,12 @@ export class Av3aM4aSession {
   private resumeWaiter: (() => void) | null = null;
   /** Absolute frame index to reposition to on the next decode-loop pass. */
   private pendingSeekFrame: number | null = null;
+  /** Whether `onOpened` has been emitted for this session's track. */
+  private opened = false;
+  /** Channel configuration reported on the opened event; must stay stable. */
+  private openedChannelConfig: string | null = null;
+  /** Channels reported on the opened event; must stay stable. */
+  private openedChannels = 0;
 
   constructor(
     private readonly executor: Av3aDecodeExecutor,
@@ -202,7 +208,6 @@ export class Av3aM4aSession {
       const info = await this.openUntilReady(signal);
       if (!info || signal.aborted) return;
       this.info = info;
-      this.callbacks.onOpened?.(info);
       await this.decodeLoop(info, signal);
       if (!signal.aborted) {
         this.callbacks.onDone?.();
@@ -301,6 +306,27 @@ export class Av3aM4aSession {
       if (signal.aborted) return;
       if (frame.done) {
         return;
+      }
+
+      const channelConfig = frame.channelConfig ?? null;
+      if (!this.opened) {
+        this.opened = true;
+        this.openedChannelConfig = channelConfig;
+        this.openedChannels = frame.channels || info.channels;
+        const opened = {
+          ...info,
+          channels: this.openedChannels,
+          channelConfig,
+        };
+        this.info = opened;
+        this.callbacks.onOpened?.(opened);
+      } else if (
+        channelConfig !== this.openedChannelConfig ||
+        (frame.channels || info.channels) !== this.openedChannels
+      ) {
+        throw new Error(
+          `AV3A channel configuration changed mid-track (${this.openedChannelConfig}/${this.openedChannels} -> ${channelConfig}/${frame.channels})`
+        );
       }
 
       const sampleRate = frame.sampleRate || info.sampleRate || 48_000;

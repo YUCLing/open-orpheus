@@ -1,6 +1,6 @@
 import { ipcRenderer } from "electron";
 
-import type { AudioPlayInfo } from "../Player";
+import type { AudioPlayInfo } from "@shared/audio/types";
 import type { Av3aContract } from "@shared/contracts/av3a-api";
 
 /**

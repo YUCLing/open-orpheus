@@ -2,7 +2,7 @@ import { ipcRenderer } from "electron";
 import { player } from "../audioplayer";
 import { registerCallHandler } from "../calls";
 import { fireNativeCall } from "../channel";
-import { AudioPlayInfo } from "../Player";
+import { AudioPlayInfo } from "@shared/audio/types";
 import { toError } from "@shared/util/error";
 
 registerCallHandler<[string, AudioPlayInfo], void>("audioplayer.load", async (id, playInfo) => {
@@ -83,6 +83,12 @@ registerCallHandler<
   ];
 });
 
+type AudioFormatSummary = {
+  channels: number;
+  samplerate: number;
+  samplesize: number;
+};
+
 const failedPlaybackInfo = {
   cacheStrategyCode: "",
   cdnUsed: false,
@@ -114,10 +120,50 @@ const failedPlaybackInfo = {
   strategyCode: "",
   wholeCached: true,
 };
-// Never had successful playback, so just return failed info for now
+
+function formatSummary(
+  channels: number,
+  sampleRate: number,
+  sampleSize: number
+): AudioFormatSummary {
+  return {
+    channels: channels > 0 ? channels : 0,
+    samplerate: sampleRate > 0 ? Math.round(sampleRate) : 0,
+    samplesize: sampleSize > 0 ? sampleSize : 0,
+  };
+}
+
 registerCallHandler<[{ playId: string }], [typeof failedPlaybackInfo]>(
   "audioplayer.getPlaybackInfo",
-  () => [failedPlaybackInfo]
+  (args) => {
+    const currentId = player.currentId;
+    const playId = args?.playId || currentId;
+    const source = player.currentSourceFormat;
+    const plan = player.currentRenderPlan;
+    // A stopped player has no current play item; backend format/plan may still
+    // retain the last song's values, but they no longer describe playback.
+    if (!currentId || !source || !plan) {
+      return [{ ...failedPlaybackInfo, playId }];
+    }
+    const context = player.audioContext;
+    return [
+      {
+        ...failedPlaybackInfo,
+        playId,
+        result: true,
+        sourceAudioFormat: formatSummary(
+          source.channels,
+          source.sampleRate,
+          source.sampleSize ?? 0
+        ),
+        playAudioFormat: formatSummary(plan.output.channels, context.sampleRate, 32),
+        deviceAudioFormat: formatSummary(context.destination.channelCount, context.sampleRate, 32),
+        cacheStrategyCode: "memory",
+        wholeCached: true,
+        preloadWholeCached: true,
+      },
+    ];
+  }
 );
 
 registerCallHandler<[number], void>("audioplayer.enableAudioData", async (enable) => {
@@ -128,19 +174,27 @@ registerCallHandler<[number], void>("audioplayer.enableAudioData", async (enable
   }
 });
 
+let supportWatchEnabled = false;
 registerCallHandler<[{ device: string; use_play_device: boolean }], [{ result: boolean }]>(
   "audioplayer.immerseSurroundSupport",
   () => {
-    return [{ result: false }];
+    return [{ result: player.immersedSurroundSupported }];
   }
 );
 
 registerCallHandler<[{ device: string; use_play_device: boolean; enable: boolean }], void>(
   "audioplayer.immerseSurroundSupportWatch",
-  () => {
-    return;
+  (args) => {
+    supportWatchEnabled = args?.enable !== false;
+    LOGGER.debug({ enabled: supportWatchEnabled }, "Immersive surround support watch updated");
   }
 );
+
+player.onImmersiveSupportChange((supported) => {
+  if (!supportWatchEnabled) return;
+  LOGGER.debug({ supported }, "Immersive surround support changed");
+  fireNativeCall("audioplayer.onImmerseSurroundSupportWatchChange", { result: supported });
+});
 
 // TODO: Audio player effect support
 registerCallHandler<[string, [{ name: string; on: boolean }]], void>(

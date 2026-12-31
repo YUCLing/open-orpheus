@@ -4,7 +4,7 @@ import { Readable } from "node:stream";
 
 import mime from "mime";
 
-import type { AudioPlayInfo } from "../../preload/Player";
+import type { AudioPlayInfo } from "@shared/audio/types";
 import { mainWindow } from "../window";
 import { sendIfAlive } from "../util/send";
 import { playCacheManager } from "../cache";
@@ -29,14 +29,14 @@ type MediaState = { playInfo: AudioPlayInfo } & (
 );
 
 /**
- * Main-process engine for media-element playback. It never decodes — Chromium
+ * Main-process source service for media-element playback. It never decodes — Chromium
  * plays the `<audio>` element — it only serves that element over `audio://audio`
  * from the current load: a local file (ranged reads) or an `OnlineStreamer`
- * (URL, cache-on-complete). Distinct from `Av3aEngine`, which manages the AV3A
+ * (URL, cache-on-complete). Distinct from `Av3aPlaybackHost`, which manages the AV3A
  * decode utility process; exactly one of them is active at a time and the
  * renderer routes which one.
  */
-export class MediaEngine {
+export class MediaSourceService {
   private state: MediaState | null = null;
 
   /**
@@ -139,7 +139,7 @@ export class MediaEngine {
     if (current) {
       LOGGER.debug(
         { source: current.type === MediaType.URL ? "url" : "local" },
-        "Media engine stopped"
+        "Media source service stopped"
       );
     }
     if (current?.type === MediaType.URL) {

@@ -1,5 +1,6 @@
 import { toError } from "@shared/util/error";
 import { dbToGain } from "@shared/util/audio";
+import type { RenderPlan } from "@shared/audio/types";
 
 /** 10-band graphic EQ frequencies (fixed, octave-spaced) */
 const EQ_FREQUENCIES = [31, 63, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
@@ -34,6 +35,8 @@ export interface PeqBand {
 
 export default class AudioEffectManager {
   private enabled = false;
+  /** Render plan requires bypassing the stereo-only effect nodes. */
+  private bypassed = false;
   private ctx: AudioContext;
 
   /** Entry point — external source connects here */
@@ -75,6 +78,9 @@ export default class AudioEffectManager {
 
     this.input = ctx.createGain();
     this.output = ctx.createGain();
+    // Transparent to however many channels a render plan carries.
+    this.input.channelCountMode = "max";
+    this.output.channelCountMode = "max";
 
     // ── Bass (low-shelf) ──────────────────────────────────
     this.bassFilter = ctx.createBiquadFilter();
@@ -242,6 +248,25 @@ export default class AudioEffectManager {
   setEnabled(enabled: boolean) {
     this.enabled = enabled;
     this.rebuildChain();
+  }
+
+  /**
+   * Apply the effect policy from the current render plan. Multichannel output
+   * bypasses every effect slot (the built-in compressor/convolver and the
+   * stereo WASM worklet all force stereo); the replay-gain input and volume
+   * output GainNodes stay in the graph as transparent N-channel stages.
+   * Configured slot state is kept and restored when stereo output returns.
+   */
+  applyRenderPlan(plan: RenderPlan): void {
+    const bypass = plan.effects === "bypass";
+    if (bypass === this.bypassed) return;
+    this.bypassed = bypass;
+    this.rebuildChain();
+  }
+
+  /** Whether the effect chain is currently bypassed for multichannel output. */
+  get isBypassed(): boolean {
+    return this.bypassed;
   }
 
   // #region Equalizer
@@ -481,7 +506,7 @@ export default class AudioEffectManager {
 
     let prev: AudioNode = this.input;
 
-    if (this.enabled) {
+    if (this.enabled && !this.bypassed) {
       for (const slot of this.slots) {
         if (slot.active) {
           prev.connect(slot.input);

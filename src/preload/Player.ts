@@ -1,12 +1,15 @@
 import Emittery from "emittery";
 
 import AudioEffectManager from "./AudioEffectManager";
+import type { AudioFormatInfo, AudioPlayInfo, RenderPlan } from "@shared/audio/types";
 import { Av3aPlaybackBackend } from "./backends/Av3aPlaybackBackend";
-import { MediaPlaybackBackend } from "./backends/MediaPlaybackBackend";
+import { ElementPlaybackBackend } from "./backends/ElementPlaybackBackend";
 import { isAv3aLocalFile } from "./av3a/detect";
 import { toError } from "@shared/util/error";
 import { volumeToGain } from "@shared/util/audio";
 import type { PlaybackBackend, PlaybackEventName } from "./PlaybackBackend";
+import { AudioOutputCoordinator } from "./audio/AudioOutputCoordinator";
+import { stereoCaptureMatrix } from "@shared/audio/downmix";
 
 export enum AudioPlayerState {
   Null = 0,
@@ -54,48 +57,7 @@ export type Playlist = {
   currentPlay: string;
 };
 
-export type AudioPlayInfo = {
-  playId: string;
-  aiprocessorRatio: number;
-  destLevel: string;
-  songId: string;
-  songQuality: "standard" | "exhigh" | "hires" | "jyeffect" | "vivid" | "sky" | "jymaster" | string;
-} & (
-  | {
-      type: 0;
-      bitrate: "exhigh" | "hires" | string;
-      path: string;
-      playbrt: number;
-    }
-  | {
-      type: 4;
-      songId: string;
-      audioFormat: "m4a" | "flac" | "av3a" | string;
-      audioType: "track" | string;
-      bitrate: number;
-      br: string;
-      expireTime: number;
-      extHeader: string;
-      fileSize: number;
-      format: unknown;
-      freeTrialInfo: unknown | null;
-      freeTrialPrivilege: {
-        resConsumable: boolean;
-        userConsumable: boolean;
-        listenType: unknown | null;
-        playReason: unknown | null;
-        cannotListenReason: unknown | null;
-        freeLimitTagType: unknown | null;
-      };
-      level: string;
-      md5: string;
-      playInfoStr: string;
-      podcastCtrp: unknown | null;
-      rightSource: number;
-      songDuration: string;
-      musicurl: string;
-    }
-);
+export type { AudioPlayInfo } from "@shared/audio/types";
 
 export type PlayerEvents = {
   volumechange: number;
@@ -123,13 +85,17 @@ export default class Player extends Emittery<PlayerEvents> {
   private _audioCtx: AudioContext = new AudioContext();
   private _audioEffectManager = new AudioEffectManager(this._audioCtx);
   private _honeyPotPromise: Promise<AudioWorkletNode>;
+  private _honeyPotNode: AudioWorkletNode | null = null;
 
   // Backends (each owns its engine); `_backend` is whichever is active.
-  private _media: MediaPlaybackBackend;
+  private _media: ElementPlaybackBackend;
   private _av3a: Av3aPlaybackBackend;
   private _backend: PlaybackBackend;
 
   private _playInfo: AudioPlayInfo | null = null;
+  private _coordinator: AudioOutputCoordinator;
+  private _audioDataEnabled = false;
+  private _tapConnectedSource: AudioNode | null = null;
   /**
    * The user's desired playing state: the last explicit transport command
    * (`play`/`pause`/`stop`). Device-change recovery reads it to decide whether
@@ -237,13 +203,18 @@ export default class Player extends Emittery<PlayerEvents> {
   constructor() {
     super();
 
-    this._media = new MediaPlaybackBackend(this._audioCtx, (name, data) =>
-      this.onBackendEvent(this._media, name, data)
+    this._coordinator = new AudioOutputCoordinator(this._audioCtx, this._audioEffectManager);
+
+    this._media = new ElementPlaybackBackend(
+      this._audioCtx,
+      (name, data) => this.onBackendEvent(this._media, name, data),
+      (format) => this.onSourceFormatChange(this._media, format)
     );
     this._av3a = new Av3aPlaybackBackend(
       this._audioCtx,
       this._audioEffectManager.input,
-      (name, data) => this.onBackendEvent(this._av3a, name, data)
+      (name, data) => this.onBackendEvent(this._av3a, name, data),
+      (source) => this.resolvePlanFor(source, this._av3a)
     );
     this._backend = this._media;
 
@@ -272,9 +243,9 @@ export default class Player extends Emittery<PlayerEvents> {
             const node = new AudioWorkletNode(this._audioCtx, "pcm-honeypot", {
               numberOfInputs: 1,
               numberOfOutputs: 0,
-              channelCount: 2,
-              channelCountMode: "explicit",
+              channelCountMode: "max",
             });
+            this._honeyPotNode = node;
 
             node.port.onmessage = (ev) => {
               void this.emit("audiodata", ev.data);
@@ -371,21 +342,129 @@ export default class Player extends Emittery<PlayerEvents> {
         // recovery belongs to whichever switch settles last.
         if (this._sinkSwitchesInFlight > 0) return;
 
+        // Re-negotiate the render plan against the newly selected sink before
+        // deciding how to restore playback; the device may have changed its
+        // supported channel count.
+        try {
+          const plan = await this._coordinator.refresh(this._backend);
+          if (plan) {
+            this._currentPlan = plan;
+            this.updateTapMatrix(this._backend);
+          }
+          this._coordinator.notifyCapability();
+        } catch (e) {
+          LOGGER.warn({ err: toError(e) }, "Failed to refresh render plan after device change.");
+        }
+
         // Either the user wants playback (`_desiredPlayingState` already
         // reflects a pause/stop issued while we waited), or playback was
         // running and no command has touched the intent since. A newer command
         // always wins over the recovery.
         const wantsPlayback =
           this._desiredPlayingState || (wasPlaying && this.isIntentCurrent(intent));
-        if (!wantsPlayback || !this.paused) return;
-
-        // We want changing device doesn't pause the playback. A switch that
-        // starts while this resume waits for the context takes over instead (see
-        // `playWhen`), so playback only starts once the device has settled.
-        await this.playWhen(() => this._sinkSwitchesInFlight === 0).catch((e) =>
-          LOGGER.warn({ err: toError(e) }, "Failed to resume playback after device change.")
-        );
+        if (!wantsPlayback) return;
+        if (this.paused) {
+          // We want changing device doesn't pause the playback. A switch that
+          // starts while this resume waits for the context takes over instead (see
+          // `playWhen`), so playback only starts once the device has settled.
+          await this.playWhen(() => this._sinkSwitchesInFlight === 0).catch((e) =>
+            LOGGER.warn({ err: toError(e) }, "Failed to resume playback after device change.")
+          );
+        } else if (this._audioCtx.state !== "running") {
+          // A sink switch can leave the shared context suspended while the
+          // backend still believes it is playing (AV3A keeps its own state).
+          await this.ensureAudioContextState(true).catch((e) =>
+            LOGGER.warn({ err: toError(e) }, "Failed to resume audio context after device change.")
+          );
+        }
       });
+  }
+
+  /** Negotiate a render plan for `source` and make it the coordinator's current plan. */
+  private resolvePlanFor(source: AudioFormatInfo, backend: PlaybackBackend): Promise<RenderPlan> {
+    const plan = this._coordinator.prepare(source);
+    this._currentPlan = plan;
+    this.updateTapMatrix(backend);
+    return Promise.resolve(plan);
+  }
+
+  private _currentPlan: RenderPlan | null = null;
+
+  private async onSourceFormatChange(
+    backend: PlaybackBackend,
+    format: AudioFormatInfo
+  ): Promise<void> {
+    if (backend !== this._backend) return;
+    const plan = this._coordinator.resolve(format);
+    try {
+      const applied = await this._coordinator.apply(plan, backend);
+      if (backend !== this._backend) return;
+      this._currentPlan = applied;
+      this.updateTapMatrix(backend);
+    } catch (err) {
+      LOGGER.warn({ err }, "Failed to apply render plan for source format change");
+    }
+  }
+
+  /** Current audio surface info used by the host bridge call handlers. */
+  get currentRenderPlan(): RenderPlan | null {
+    return this._currentPlan ?? this._coordinator.currentPlan;
+  }
+
+  get currentSourceFormat(): AudioFormatInfo | null {
+    return this._backend.sourceFormat;
+  }
+
+  get outputCapabilityChannels(): number {
+    return this._coordinator.capability.maxChannels;
+  }
+
+  get immersedSurroundSupported(): boolean {
+    return this._coordinator.immersiveSupported;
+  }
+
+  onImmersiveSupportChange(listener: (supported: boolean) => void): () => void {
+    return this._coordinator.onSupportChange(listener);
+  }
+
+  private updateTapMatrix(backend: PlaybackBackend): void {
+    const node = this._honeyPotNode;
+    if (!node) return;
+    // The tap connects to the backend's source node, which for AV3A is the
+    // already-converted renderer output (reordered/downmixed per `plan`, not
+    // raw AV3A decoder order). Build the stereo capture matrix from that node's
+    // actual layout, not from plan.source.
+    const capture = backend.captureFormat;
+    if (capture && capture.channels > 2) {
+      const matrix = stereoCaptureMatrix(capture.layout, capture.channels);
+      node.port.postMessage({ type: "setMatrix", matrix });
+    } else {
+      node.port.postMessage({ type: "setMatrix", matrix: null });
+    }
+    if (this._audioDataEnabled) {
+      this.connectTap(backend);
+    }
+  }
+
+  private connectTap(backend: PlaybackBackend): void {
+    const node = this._honeyPotNode;
+    const source = backend.sourceNode;
+    if (!node || !source) return;
+    if (this._tapConnectedSource && this._tapConnectedSource !== source) {
+      try {
+        this._tapConnectedSource.disconnect(node);
+      } catch {
+        // Already disconnected.
+      }
+      this._tapConnectedSource = null;
+    }
+    if (this._tapConnectedSource === source) return;
+    try {
+      source.connect(node);
+      this._tapConnectedSource = source;
+    } catch (err) {
+      LOGGER.warn({ err }, "Failed to connect PCM capture tap");
+    }
   }
 
   async load(playInfo: AudioPlayInfo): Promise<void> {
@@ -428,6 +507,18 @@ export default class Player extends Emittery<PlayerEvents> {
     // A newer load started while we notified main; do not start our engine.
     if (isStale()) return;
     await next.load(playInfo);
+    // The media backend's source probe drives its plan; AV3A negotiates during
+    // load through resolvePlan and configures its own output node.
+    if (!isStale() && next === this._media && next.sourceFormat) {
+      await this.onSourceFormatChange(next, next.sourceFormat);
+    }
+    // Refresh the capture matrix now that the backend reports its configured
+    // output layout: for AV3A the output node did not exist yet during
+    // resolvePlan, so the matrix was set from a null capture format.
+    if (!isStale() && next === this._av3a && next === this._backend) {
+      this.updateTapMatrix(next);
+    }
+    if (!isStale() && this._audioDataEnabled) this.connectTap(next);
   }
 
   async play() {
@@ -468,6 +559,8 @@ export default class Player extends Emittery<PlayerEvents> {
     this._playInfo = null;
     this.claimPlaybackIntent(false);
     this._backend.stop();
+    // Keep `_tapConnectedSource` so `setAudioDataEnabled(false)` can still
+    // disconnect the surviving source node.
     // Simply try, does nothing if failed.
     this._honeyPotPromise
       .then((node) => {
@@ -478,12 +571,14 @@ export default class Player extends Emittery<PlayerEvents> {
 
   async setAudioDataEnabled(enabled: boolean) {
     const node = await this._honeyPotPromise;
-    const source = this._backend.sourceNode;
-    if (!source) return;
+    this._audioDataEnabled = enabled;
     if (enabled) {
-      source.connect(node);
+      this.updateTapMatrix(this._backend);
     } else {
       node.port.postMessage("reset");
+      const source = this._tapConnectedSource;
+      this._tapConnectedSource = null;
+      if (!source) return;
       try {
         source.disconnect(node);
       } catch (err) {
