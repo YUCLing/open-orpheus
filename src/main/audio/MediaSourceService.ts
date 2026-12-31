@@ -1,16 +1,11 @@
-import { stat } from "node:fs/promises";
-import { createReadStream } from "node:fs";
-import { Readable } from "node:stream";
-
-import mime from "mime";
-
 import type { AudioPlayInfo } from "@shared/audio/types";
 import { mainWindow } from "../window";
 import { sendIfAlive } from "../util/send";
-import { playCacheManager } from "../cache";
 import { normalizePath } from "../util/path";
 import { toError } from "@shared/util/error";
-import { OnlineStreamer } from "./OnlineStreamer";
+import LocalByteRangeSource from "./LocalByteRangeSource";
+import { serveRange } from "./serveRange";
+import { StreamedTrack } from "./StreamedTrack";
 
 enum MediaType {
   Local,
@@ -20,19 +15,20 @@ enum MediaType {
 type MediaState = { playInfo: AudioPlayInfo } & (
   | {
       type: MediaType.Local;
-      path: string;
+      source: LocalByteRangeSource;
     }
   | {
       type: MediaType.URL;
-      streamer: OnlineStreamer;
+      track: StreamedTrack;
     }
 );
 
 /**
  * Main-process source service for media-element playback. It never decodes — Chromium
  * plays the `<audio>` element — it only serves that element over `audio://audio`
- * from the current load: a local file (ranged reads) or an `OnlineStreamer`
- * (URL, cache-on-complete). Distinct from `Av3aPlaybackHost`, which manages the AV3A
+ * from the current load: a `LocalByteRangeSource` for a local file, or a
+ * `StreamedTrack` for a URL (which owns the download and cache-on-complete).
+ * Distinct from `Av3aPlaybackHost`, which manages the AV3A
  * decode utility process; exactly one of them is active at a time and the
  * renderer routes which one.
  */
@@ -53,9 +49,9 @@ export class MediaSourceService {
     return this.state !== null;
   }
 
-  /** Delete a retired streamer's file without blocking the caller. */
-  private destroyInBackground(streamer: OnlineStreamer): void {
-    const done = streamer.destroy().catch((e) => {
+  /** Dispose a retired track without blocking the caller. */
+  private destroyInBackground(track: StreamedTrack): void {
+    const done = track.dispose().catch((e) => {
       LOGGER.error({ err: toError(e) }, `Failed to destroy previous OnlineStreamer`);
     });
     this.pendingDestructions.add(done);
@@ -72,7 +68,7 @@ export class MediaSourceService {
 
   /**
    * Register the serving state for a media-element (non-AV3A) play info.
-   * Local files are served by path; URLs get an `OnlineStreamer` whose
+   * Local files are served by path; URLs get a `StreamedTrack` whose
    * completion writes the download into the play cache.
    */
   async activate(playInfo: AudioPlayInfo): Promise<void> {
@@ -83,7 +79,11 @@ export class MediaSourceService {
         { songId: playInfo.songId, path: playInfo.path },
         "Local media playback activated"
       );
-      this.state = { type: MediaType.Local, playInfo, path: playInfo.path };
+      this.state = {
+        type: MediaType.Local,
+        playInfo,
+        source: new LocalByteRangeSource(playInfo.path),
+      };
       return;
     }
     if (playInfo.type !== 4) return;
@@ -91,46 +91,25 @@ export class MediaSourceService {
     // URL Play
     const songId = playInfo.songId;
     LOGGER.info({ songId, bitrate: playInfo.bitrate }, "Online media playback activated");
-    const streamer = new OnlineStreamer(playInfo.musicurl);
-
-    streamer.on("progress", (e) => {
-      this.sendProgress(e.data.loaded / e.data.total);
+    const track = new StreamedTrack({
+      url: playInfo.musicurl,
+      songId,
+      md5: playInfo.md5,
+      bitrate: playInfo.bitrate,
+      playInfoStr: playInfo.playInfoStr,
+      onProgress: (loaded, total) => {
+        this.sendProgress(loaded / total);
+      },
+      onError: (error) => {
+        LOGGER.error({ err: error }, `OnlineStreamer errored`);
+      },
     });
 
-    streamer.on("complete", async () => {
-      if (this.state?.type !== MediaType.URL) return;
-      if (this.state.streamer !== streamer) return;
-      if (this.state.playInfo.songId !== songId) return;
-      try {
-        const buf = await streamer.readBuffer();
-        playCacheManager
-          ?.cacheTrack(songId, buf, {
-            md5: playInfo.md5,
-            bitrate: playInfo.bitrate,
-            playInfoStr: playInfo.playInfoStr,
-            volumeGain: 0,
-            fileSize: buf.length,
-          })
-          .then(() => {
-            LOGGER.info({ songId, bytes: buf.length }, "Streamed track cached");
-          })
-          .catch((err) => {
-            LOGGER.error({ err: toError(err) }, `Failed to cache track`);
-          });
-      } catch (e) {
-        LOGGER.error({ err: toError(e) }, `Cannot get streamed track`);
-      }
-    });
-
-    streamer.on("error", (e) => {
-      LOGGER.error({ err: e.data }, `OnlineStreamer errored`);
-    });
-
-    this.state = { type: MediaType.URL, playInfo, streamer };
+    this.state = { type: MediaType.URL, playInfo, track };
   }
 
   /**
-   * Retire the current serving state. Any streamer is destroyed in the
+   * Retire the current serving state. Any streamed track is disposed in the
    * background (its file deletion must not block a fast song switch).
    */
   async stop(): Promise<void> {
@@ -143,7 +122,7 @@ export class MediaSourceService {
       );
     }
     if (current?.type === MediaType.URL) {
-      this.destroyInBackground(current.streamer);
+      this.destroyInBackground(current.track);
     }
   }
 
@@ -161,7 +140,7 @@ export class MediaSourceService {
 
     const deletions = [...this.pendingDestructions];
     if (current?.type === MediaType.URL) {
-      deletions.push(current.streamer.destroy());
+      deletions.push(current.track.dispose());
     }
 
     // Every deletion has to settle, and one failing must not skip the rest or
@@ -181,60 +160,11 @@ export class MediaSourceService {
     const current = this.state;
     if (!current) return new Response("No play info yet", { status: 400 });
 
-    if (current.type === MediaType.URL) {
-      return current.streamer.handleRequest(request);
+    if (current.type === MediaType.Local) {
+      this.sendProgress(1);
+      return serveRange(request, current.source);
     }
 
-    const filePath = current.path;
-    const fileStat = await stat(filePath);
-    const fileSize = fileStat.size;
-    const mimeType = mime.getType(filePath) || "application/octet-stream";
-
-    this.sendProgress(1);
-
-    const rangeHeader = request.headers.get("Range");
-    if (rangeHeader) {
-      const match = rangeHeader.match(/^bytes=(\d+)-(\d*)$/);
-      if (match) {
-        const start = parseInt(match[1], 10);
-        const end = match[2] ? parseInt(match[2], 10) : fileSize - 1;
-
-        if (start <= end && start < fileSize) {
-          const clampedEnd = Math.min(end, fileSize - 1);
-          const chunkSize = clampedEnd - start + 1;
-          const nodeStream = createReadStream(filePath, {
-            start,
-            end: clampedEnd,
-          });
-
-          return new Response(Readable.toWeb(nodeStream), {
-            status: 206,
-            headers: {
-              "Content-Type": mimeType,
-              "Content-Length": String(chunkSize),
-              "Content-Range": `bytes ${start}-${clampedEnd}/${fileSize}`,
-              "Accept-Ranges": "bytes",
-            },
-          });
-        }
-      }
-      // Invalid or unsatisfiable range — return 416
-      return new Response("Range Not Satisfiable", {
-        status: 416,
-        headers: {
-          "Content-Range": `bytes */${fileSize}`,
-        },
-      });
-    }
-
-    const nodeStream = createReadStream(filePath);
-    return new Response(Readable.toWeb(nodeStream), {
-      status: 200,
-      headers: {
-        "Content-Type": mimeType,
-        "Content-Length": String(fileSize),
-        "Accept-Ranges": "bytes",
-      },
-    });
+    return serveRange(request, current.track);
   }
 }

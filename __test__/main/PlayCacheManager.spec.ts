@@ -12,7 +12,7 @@ vi.mock("../../src/main/window", () => ({
   },
 }));
 
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import { vol } from "memfs";
@@ -95,6 +95,66 @@ describe("PlayCacheManager index", () => {
   });
 });
 
+describe("PlayCacheManager partial cleanup", () => {
+  it("removes leftover .part files on startup and leaves valid audio alone", async () => {
+    vol.fromJSON({
+      [join(CACHE_PATH, "123", "meta.json")]: JSON.stringify(meta("123")),
+      [join(CACHE_PATH, "123", "audio")]: "complete-audio",
+      [join(CACHE_PATH, "123", "audio.99999.1.part")]: "stale-partial",
+      // An interrupted write can also be the only file in a directory.
+      [join(CACHE_PATH, "456", "audio.99999.2.part")]: "stale-only-partial",
+    });
+
+    await manager().queryCacheTracks();
+
+    expect(vol.existsSync(join(CACHE_PATH, "123", "audio"))).toBe(true);
+    expect(vol.existsSync(join(CACHE_PATH, "123", "audio.99999.1.part"))).toBe(false);
+    expect(vol.existsSync(join(CACHE_PATH, "456", "audio.99999.2.part"))).toBe(false);
+    // The directory with no meta was not indexed either.
+    await expect(manager().queryCacheTracks()).resolves.toHaveLength(1);
+  });
+
+  it("does not remove partial files while a cache write is in flight", async () => {
+    // First manager has finished initialization, so its write can run.
+    const writer = manager();
+    await writer.queryCacheTracks();
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let chunkWritten!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      chunkWritten = resolve;
+    });
+    async function* slowChunks() {
+      yield Buffer.from("live-partial");
+      chunkWritten();
+      await gate;
+      yield Buffer.from("-done");
+    }
+
+    const writing = writer.cacheTrackFromStream("789", slowChunks(), trackInfo);
+    await entered;
+
+    // A second manager scanning the same directory must keep the live file.
+    const entries = (await readdir(join(CACHE_PATH, "789"))).filter((name) =>
+      name.endsWith(".part")
+    );
+    expect(entries).toHaveLength(1);
+    await manager().queryCacheTracks();
+    expect(vol.existsSync(join(CACHE_PATH, "789", entries[0]))).toBe(true);
+
+    release();
+    await writing;
+    await expect(readFile(join(CACHE_PATH, "789", "audio"), "utf-8")).resolves.toBe(
+      "live-partial-done"
+    );
+    expect(
+      (await readdir(join(CACHE_PATH, "789"))).filter((name) => name.endsWith(".part"))
+    ).toEqual([]);
+  });
+});
+
 describe("PlayCacheManager.cacheTrack", () => {
   it("writes the audio and metadata, then indexes the track", async () => {
     const cache = manager();
@@ -132,6 +192,42 @@ describe("PlayCacheManager.cacheTrack", () => {
       expect.objectContaining({ songId: "123" })
     );
   });
+});
+
+it("caches a track from a stream without buffering the whole file", async () => {
+  const cache = manager();
+  async function* chunks() {
+    yield Buffer.from("audio-");
+    yield Buffer.from("bytes");
+  }
+
+  await cache.cacheTrackFromStream("123", chunks(), trackInfo);
+
+  await expect(readFile(join(CACHE_PATH, "123", "audio"), "utf-8")).resolves.toBe("audio-bytes");
+  expect((await readdir(join(CACHE_PATH, "123"))).filter((name) => name.endsWith(".part"))).toEqual(
+    []
+  );
+  await expect(cache.queryCacheTracks()).resolves.toEqual([
+    expect.objectContaining({ songId: "123" }),
+  ]);
+});
+
+it("leaves no partial file or index entry when the stream fails", async () => {
+  const cache = manager();
+  async function* failing() {
+    yield Buffer.from("partial");
+    throw new Error("stream broke");
+  }
+
+  await expect(cache.cacheTrackFromStream("123", failing(), trackInfo)).rejects.toThrow(
+    "stream broke"
+  );
+
+  expect(vol.existsSync(join(CACHE_PATH, "123", "audio"))).toBe(false);
+  expect((await readdir(join(CACHE_PATH, "123"))).filter((name) => name.endsWith(".part"))).toEqual(
+    []
+  );
+  await expect(cache.queryCacheTracks()).resolves.toEqual([]);
 });
 
 describe("PlayCacheManager.getCachedTrack", () => {

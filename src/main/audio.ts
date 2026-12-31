@@ -31,13 +31,14 @@ const mediaSourceService = new MediaSourceService();
 const av3aPlaybackHost = new Av3aPlaybackHost();
 
 /**
- * Stop both source services and wait for the media source service's streamer to delete its temp
- * file. Without this the file is only reclaimed by the next launch's cleanup.
+ * Stop both source services and wait for their retired tracks' temp files to be
+ * deleted (and any cache copy to finish). Without this those files are only
+ * reclaimed by the next launch's cleanup.
  */
 registerShutdownTask({
   name: "audio-sources",
   run: async () => {
-    await av3aPlaybackHost.stop();
+    await av3aPlaybackHost.dispose();
     await mediaSourceService.dispose();
   },
 });
