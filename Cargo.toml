@@ -9,6 +9,7 @@ members = [
   "modules/sys-win32",
   "modules/nowplaying",
   "modules/av3a",
+  "modules/network",
 ]
 resolver = "3"
 

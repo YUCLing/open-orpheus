@@ -2,8 +2,10 @@ import dns from "node:dns";
 
 import { RequestError } from "got";
 
-import { registerCallHandler } from "../calls";
+import { registerCallHandler, registerCallbackHandler } from "../calls";
 import { sendIfAlive } from "../util/send";
+import { handleNetworkDiagnostic } from "../network/diagnostic";
+import type { NetworkDiagnosticParams } from "../network/diagnostic/types";
 import { AegisEncryptState, XeapiAegis, type AegisInitConfig } from "../xeapi";
 import { toError } from "@shared/util/error";
 import {
@@ -134,4 +136,9 @@ registerCallHandler<[{ response?: string }], void>(
   (_, response) => {
     aegis.updatePublicKeyResponse(response?.response ?? "");
   }
+);
+
+registerCallbackHandler<[NetworkDiagnosticParams | undefined]>(
+  "network.diagnostic",
+  (callback, event, params) => handleNetworkDiagnostic(callback, event, params)
 );
