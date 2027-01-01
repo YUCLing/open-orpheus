@@ -1,0 +1,51 @@
+name: 功能建议 / Feature Request
+description: 提出新功能、改进现有体验或项目方向的想法
+type: Feature
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢提出建议！请先搜索[现有 issue](https://github.com/YUCLing/open-orpheus/issues?q=is%3Aissue)，避免重复。
+
+        本项目的核心目标是**互操作性**，不会接受用于绕过广告、付费内容、会员权益或 DRM 的功能（见[免责声明](https://github.com/YUCLing/open-orpheus/blob/main/README.md#免责声明)）。如果建议涉及新依赖、新原生模块、跨进程契约或较大范围改动，请先在这里开 issue 讨论方案，再提交 PR（见[AI 辅助贡献政策](https://github.com/YUCLing/open-orpheus/blob/main/docs/zh/AI_POLICY.md#规模与前置讨论)）。
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: 需求与场景 / Problem and use case
+      description: 你希望实现什么效果？目前为什么做不到或不好用？
+      placeholder: 描述当前的使用场景和痛点……
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议方案 / Proposed solution
+      description: 你设想的实现方式、交互或配置项；如果有替代方案也请说明。
+
+  - type: textarea
+    id: context
+    attributes:
+      label: 补充信息 / Additional context
+      description: 链接、上游客户端行为、相关 issue 或截图等。
+
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: 范围确认 / Scope confirmation
+      options:
+        - label: 我已搜索现有 issue，没有找到重复建议
+          required: true
+        - label: 我理解本项目以互操作性为目标，该建议不涉及绕过广告、付费内容、会员权益或 DRM
+          required: true
+
+  - type: dropdown
+    id: participation
+    attributes:
+      label: 参与意愿 / Willingness to contribute
+      description: 这只用于了解情况，不影响建议是否被接受。
+      options:
+        - 愿意提交 PR 实现
+        - 愿意协助测试或提供复现
+        - 仅提出想法

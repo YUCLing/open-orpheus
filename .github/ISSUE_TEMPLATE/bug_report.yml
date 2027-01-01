@@ -1,0 +1,107 @@
+name: Bug 报告 / Bug Report
+description: 报告崩溃、功能异常或与预期不符的行为
+type: Bug
+labels: ["triage"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢提交 Bug 报告！提交前请先搜索[现有 issue](https://github.com/YUCLing/open-orpheus/issues?q=is%3Aissue)，避免重复。
+
+        请尽量提供可复现的信息，并**不要**在 issue 中包含账号、密码、登录凭证、个人隐私或未打码的截图/日志。日志位置：开发模式下在 `data/logs/`，打包后位于 `{userData}/logs/`。更多说明见[贡献指南](https://github.com/YUCLing/open-orpheus/blob/main/CONTRIBUTING.md#报告-bug)。
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述 / Description
+      description: 用一两句话说明发生了什么异常。
+      placeholder: 例如：打开设置页时窗口崩溃；播放某首歌时没有声音……
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤 / Steps to reproduce
+      description: 能稳定触发问题的最小步骤，按顺序编号。
+      placeholder: |
+        1. 启动 Open Orpheus
+        2. 点击……
+        3. ……
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期行为 / Expected behavior
+      placeholder: 你认为应该发生什么？
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际行为 / Actual behavior
+      description: 实际发生了什么？如有报错信息或崩溃堆栈，请一并附上。
+      placeholder: 实际发生了什么？是否弹窗、黑屏、无响应或报错？
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: 操作系统与版本 / OS and version
+      placeholder: "例如：Fedora 43、Windows 11 22631、macOS 15.2"
+    validations:
+      required: true
+
+  - type: input
+    id: desktop
+    attributes:
+      label: 桌面环境 / Desktop environment
+      description: Linux 上请填写（如涉及 Wayland / X11 也请注明）；Windows / macOS 可留空或填“不适用”。
+      placeholder: "例如：KDE Plasma 6.4（Wayland）、GNOME 49（Wayland）、X11"
+
+  - type: input
+    id: version
+    attributes:
+      label: Open Orpheus 版本与安装方式 / Version and install source
+      description: 版本号可在设置页的关于信息或发布页查看；也请说明安装来源。
+      placeholder: "例如：0.22.4，Flathub / AppImage / .deb / .rpm / Copr / PPA / 源码运行"
+    validations:
+      required: true
+
+  - type: input
+    id: config
+    attributes:
+      label: 插件与自定义配置 / Plugins and custom configuration
+      description: 是否安装或启用了第三方/内置插件、修改过窗口规则或其他配置？便于排除干扰。
+      placeholder: "例如：未安装插件；或启用了 xx 插件、修改过 WM_RULES"
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: 相关日志 / Logs
+      description: 粘贴与问题相关的日志片段；请先移除账号、路径中的用户名等隐私信息。日志位置见上方说明。
+      placeholder: 粘贴日志或相关报错堆栈……
+
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: 截图或录屏 / Screenshots or recordings
+      description: 可直接将图片或录屏拖到此处。请勿包含个人隐私信息。
+
+  - type: checkboxes
+    id: preflight
+    attributes:
+      label: 提交前确认 / Pre-submission checks
+      options:
+        - label: 我已搜索过现有 issue，没有找到重复报告
+          required: true
+        - label: 我确认该问题可以在最新版本中复现（或已在最新版本中确认仍存在）
+          required: true
+        - label: 我确认上述内容不包含账号、密码、令牌或其他个人隐私信息
+          required: true
+        - label: 我已尝试关闭所有第三方插件或使用全新配置，问题仍可复现（如适用）
+          required: false
