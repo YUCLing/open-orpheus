@@ -293,9 +293,6 @@ importers:
       '@xmldom/xmldom':
         specifier: ^0.9.12
         version: 0.9.12
-      '@yxim/nim-web-sdk':
-        specifier: ^9.21.20
-        version: 9.21.20
       cookie:
         specifier: ^2.0.2
         version: 2.0.2
@@ -338,6 +335,9 @@ importers:
       mime:
         specifier: ^4.1.2
         version: 4.1.2
+      nim-web-sdk-ng:
+        specifier: ^10.11.20
+        version: 10.11.20
       oxfmt:
         specifier: ^0.80.0
         version: 0.80.0(svelte@5.60.2(@typescript-eslint/types@8.74.0))
@@ -2460,9 +2460,6 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@yxim/nim-web-sdk@9.21.20':
-    resolution: {integrity: sha512-3o1MSTAYfnKsRSGDR0lUbYO8WgZN0N1eyMLo7Rf2fHBC1fcyxm/cI1i4xv5YSn9ySTwk7pi7OxNwjCElRBxU5w==}
-
   abbrev@4.0.0:
     resolution: {integrity: sha512-a1wflyaL0tHtJSmLSOVybYhy22vRih4eduhhrkcjgrWGnRfrZtovJ2FRjxuTtkkj47O/baf0R86QU5OuYpz8fA==}
     engines: {node: ^20.17.0 || >=22.9.0}
@@ -3523,6 +3520,9 @@ packages:
   netmask@2.1.2:
     resolution: {integrity: sha512-In/qjEgPWP3EEKRBrATKSHRCcempKN/gUl97rrB1mTreVQfvPGthTJVwNXwbQHtIzzLf1bYyh8M50xpeYk0r6Q==}
     engines: {node: '>= 0.4.0'}
+
+  nim-web-sdk-ng@10.11.20:
+    resolution: {integrity: sha512-1H5q6i7EFgIweEgY0bePijxrOCIFulbNcaompF0XRUvCu39fj6+5pkDc5QC6gakB/anojLTiyKXd4H939vP8mA==}
 
   node-abi@4.43.0:
     resolution: {integrity: sha512-sey5XPoGJ2VBCcwtHhvwSbMMkYvXyvZkn+FjHsoFij3bcWjJRN4+3Zt7GsZOkgZ8J0maJFCWsYtralZDJVQncg==}
@@ -5935,8 +5935,6 @@ snapshots:
   '@yuku-toolchain/win32-x64@0.30.0':
     optional: true
 
-  '@yxim/nim-web-sdk@9.21.20': {}
-
   abbrev@4.0.0: {}
 
   acorn-jsx@5.3.2(acorn@8.19.0):
@@ -6887,6 +6885,8 @@ snapshots:
   natural-compare@1.4.0: {}
 
   netmask@2.1.2: {}
+
+  nim-web-sdk-ng@10.11.20: {}
 
   node-abi@4.43.0:
     dependencies:

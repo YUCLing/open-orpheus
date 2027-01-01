@@ -16,13 +16,10 @@ registerCallHandler<
     if (!im) {
       // Lazy load SDK
       im = new (await import("../YunxinIM")).default();
-      im.addEventListener("chatroommsg", (e) => {
-        const msg = (e as CustomEvent<string | undefined>).detail;
+      im.on("chatroommsg", ({ data: msg }) => {
         fireNativeCall("im.onChatRoomMsg", { msg });
       });
     }
-    await im.connect();
-    LOGGER.info("Connected to IM");
     await im.joinRoom(params.chat_roomid);
     LOGGER.info({ roomId: params.chat_roomid }, "Joined IM chatroom");
     fireNativeCall("im.onEnter", { code: 200 });
@@ -32,6 +29,5 @@ registerCallHandler<
 registerCallHandler<[], void>("im.leave", async () => {
   if (!im) return;
   await im.leaveRoom();
-  await im.disconnect();
   LOGGER.info("Left IM chatroom");
 });
