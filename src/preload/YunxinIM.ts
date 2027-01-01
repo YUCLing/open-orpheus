@@ -1,21 +1,22 @@
 import { ipcRenderer } from "electron";
-import SDK from "@yxim/nim-web-sdk";
+import Emittery from "emittery";
+import Chatroom, { V2NIMChatroomConst } from "nim-web-sdk-ng/dist/v2/CHATROOM_BROWSER_SDK";
+import type { V2NIMChatroomClient } from "nim-web-sdk-ng/dist/v2/CHATROOM_BROWSER_SDK";
+import type { V2NIMChatroomMessage } from "nim-web-sdk-ng/dist/v2/CHATROOM_BROWSER_SDK/V2NIMChatroomMessageService";
+import type { DebugLevel } from "nim-web-sdk-ng/dist/v2/CHATROOM_BROWSER_SDK/V2NIMChatroomService";
 
 import type { NetworkFetchRequest, NetworkFetchResponse } from "@main/network/types";
 import { CHANNEL_CALL } from "@shared/channel";
 
-export default class YunxinIM extends EventTarget {
+export type YunxinIMEvents = {
+  chatroommsg: string | undefined;
+};
+
+export default class YunxinIM extends Emittery<YunxinIMEvents> {
   static APP_KEY = "3a6a3e48f6854dfa4e4464f3bdaec3b4";
 
-  private nimInst: SDK.NIM | null = null;
-  private accountId: string | null = null;
-
-  private chatroom: SDK.Chatroom | null = null;
+  private chatroom: V2NIMChatroomClient | null = null;
   private roomId: string | null = null;
-
-  get account() {
-    return this.accountId;
-  }
 
   get room() {
     return this.roomId;
@@ -32,142 +33,75 @@ export default class YunxinIM extends EventTarget {
       } satisfies NetworkFetchRequest)
     )[0];
     if (res.code !== 0 || !res.blob) throw new Error("Cannot fetch IM token");
+  }
 
-    const tokenData = JSON.parse(res.blob);
+  async joinRoom(roomId: string) {
+    if (this.chatroom) throw new Error("Chatroom is already joined");
 
-    const account: string | undefined = tokenData.data?.accId ?? tokenData.data?.uid;
-    const token: string | undefined = tokenData.data?.token;
+    const chatroom = Chatroom.newInstance({
+      appkey: YunxinIM.APP_KEY,
+      debugLevel: "warn" as DebugLevel,
+    });
+    this.chatroom = chatroom;
+    this.roomId = roomId;
 
-    if (!account || !token) {
-      throw new Error("Cannot fetch IM token");
+    try {
+      chatroom.on("onChatroomStatus", (status, error) => {
+        LOGGER.info({ status, error, roomId }, "Chatroom status changed");
+      });
+      chatroom.on("onChatroomKicked", (kickedInfo) => {
+        LOGGER.warn({ kickedInfo, roomId }, "Kicked from chatroom");
+      });
+      chatroom.V2NIMChatroomService.on("onReceiveMessages", (messages: V2NIMChatroomMessage[]) => {
+        for (const message of messages) {
+          void this.emit(
+            "chatroommsg",
+            message.messageType === V2NIMChatroomConst.V2NIMMessageType.V2NIM_MESSAGE_TYPE_CUSTOM
+              ? message.attachment?.raw
+              : message.text
+          );
+        }
+      });
+
+      await chatroom.enter(roomId, {
+        anonymousMode: true,
+        roomNick: "listen_together_user",
+        enableLbs: true,
+      });
+    } catch (error) {
+      if (this.chatroom === chatroom) {
+        this.chatroom = null;
+        this.roomId = null;
+      }
+      try {
+        const cleanup: unknown = Chatroom.destroyInstance(chatroom.getInstanceId());
+        await Promise.resolve(cleanup);
+      } catch (cleanupError) {
+        LOGGER.warn({ roomId, err: cleanupError }, "Failed to destroy chatroom after join failure");
+      }
+      throw error;
     }
 
-    this.accountId = account;
-
-    return await new Promise((resolve, reject) => {
-      this.nimInst = SDK.NIM.getInstance({
-        appKey: YunxinIM.APP_KEY,
-        account,
-        token,
-        db: false,
-        syncRelations: false,
-        syncFriends: false,
-        syncFriendUsers: false,
-        syncTeams: false,
-        syncExtraTeamInfo: false,
-        syncSuperTeams: false,
-        syncSessionUnread: false,
-        logLevel: "warn",
-        onconnect(data) {
-          LOGGER.info("NIM connected");
-          resolve(data);
-        },
-        ondisconnect(data) {
-          LOGGER.warn({ data }, "NIM disconnected");
-        },
-        onerror(data) {
-          LOGGER.error({ data }, "NIM error");
-          reject(data);
-        },
-        onwillreconnect(data) {
-          LOGGER.info({ ...data }, `NIM will reconnect`);
-        },
-      });
-    });
+    LOGGER.info({ roomId }, "Chatroom joined");
   }
 
   private disconnectPromise: Promise<unknown> | null = null;
   async disconnect() {
+    if (!this.chatroom) return;
     if (this.disconnectPromise) return await this.disconnectPromise;
-    return await (this.disconnectPromise = new Promise((resolve, reject) => {
-      if (!this.nimInst) {
-        reject();
-        return;
-      }
-      this.nimInst.destroy({
-        done: (err, data) => {
-          this.nimInst = this.accountId = null;
-          if (err) {
-            reject(err);
-          } else {
-            LOGGER.info("NIM connection destroyed");
-            resolve(data);
-          }
-        },
-      });
-    }).finally(() => (this.disconnectPromise = null)));
+
+    return await (this.disconnectPromise = Promise.resolve()
+      .then(() => {
+        if (!this.chatroom) return;
+        const chatroom = this.chatroom;
+        this.chatroom = null;
+        this.roomId = null;
+        return Chatroom.destroyInstance(chatroom.getInstanceId());
+      })
+      .finally(() => (this.disconnectPromise = null)));
   }
 
-  async joinRoom(roomId: string) {
-    if (!this.nimInst) throw new Error("NIM is not initialized");
-
-    const addrResult: Parameters<Parameters<typeof this.nimInst.getChatroomAddress>[0]["done"]>[1] =
-      await new Promise((resolve, reject) => {
-        this.nimInst!.getChatroomAddress({
-          chatroomId: roomId,
-          done(err, data) {
-            if (err) {
-              reject(err);
-              return;
-            }
-            resolve(data);
-          },
-        });
-      });
-
-    const addresses = addrResult.address;
-
-    this.roomId = roomId;
-
-    return await new Promise((resolve) => {
-      this.chatroom = SDK.Chatroom.getInstance({
-        secure: true,
-        chatroomAddresses: addresses,
-        appKey: YunxinIM.APP_KEY,
-        chatroomId: roomId,
-        isAnonymous: true,
-        account: undefined as unknown as string, // Type-safe: isAnonymous = true
-        token: undefined as unknown as string, // Type-safe: isAnonymous = true
-        chatroomNick: "listen_together_user",
-        logLevel: "warn",
-        onconnect(data) {
-          LOGGER.info({ roomId }, "Chatroom joined");
-          resolve(data);
-        },
-        ondisconnect(data) {
-          LOGGER.warn(`Chatroom disconnected: ${data.code}`);
-        },
-        onwillreconnect(data) {
-          LOGGER.info({ ...data }, "Chatroom will reconnect");
-        },
-        onmsgs: (msgs) => {
-          for (const msg of msgs) {
-            this.dispatchEvent(new CustomEvent("chatroommsg", { detail: msg.content }));
-          }
-        },
-      });
-    });
-  }
-
-  private leaveRoomPromise: Promise<unknown> | null = null;
   async leaveRoom() {
-    if (this.leaveRoomPromise) return await this.leaveRoomPromise;
-    return await (this.leaveRoomPromise = new Promise((resolve, reject) => {
-      if (!this.chatroom) {
-        reject();
-        return;
-      }
-      this.chatroom.destroy({
-        done: (err, data) => {
-          this.chatroom = this.roomId = null;
-          if (err) {
-            reject(err);
-          } else {
-            LOGGER.info("Chatroom left");
-            resolve(data);
-          }
-        },
-      });
-    }).finally(() => (this.leaveRoomPromise = null)));
+    await this.disconnect();
   }
 }

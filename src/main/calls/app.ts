@@ -476,10 +476,21 @@ registerCallbackHandler<
           songCover: string;
           artist: string;
         }[];
+      }
+    | {
+        type: "together_invite";
+        appinfo: string;
+        desc: string;
+        subDesc: string;
+        avatarUrl: string;
+        yes: string;
+        no: string;
+        userdata: string;
       },
   ]
 >("app.systemUIHint", (callback, event, params) => {
   if (params.type !== "question") {
+    LOGGER.warn({ type: params.type }, "Got unsupported UI hint type");
     callback(false);
     return;
   }
