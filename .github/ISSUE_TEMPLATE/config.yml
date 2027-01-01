@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用与开发文档 / Documentation
+    url: https://github.com/YUCLing/open-orpheus/tree/main/docs
+    about: 插件开发、Wayland 窗口规则、D-Bus 服务、日志配置等文档。
+  - name: 贡献指南 / Contributing Guide
+    url: https://github.com/YUCLing/open-orpheus/blob/main/CONTRIBUTING.md
+    about: 提交 issue、PR 的流程，以及本地构建、测试与提交前自检命令。
+  - name: 讨论 / Discussions
+    url: https://github.com/YUCLing/open-orpheus/discussions
+    about: 使用问题、想法交流，或不确定属于哪类 issue 时可以在这里讨论。
