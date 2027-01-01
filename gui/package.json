@@ -26,6 +26,7 @@
     "@typescript/lib-dom": "npm:modern-web-types@^0.10.0",
     "bits-ui": "^2.22.0",
     "clsx": "^2.1.1",
+    "colorthief": "^3.5.0",
     "cookie": "^1.1.1",
     "emittery": "^2.2.0",
     "eslint": "^10.16.0",

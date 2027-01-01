@@ -1,7 +1,6 @@
 import { normalize } from "node:path";
 
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { BrowserWindow, dialog } from "electron";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type CallDispatcher from "@shared/CallDispatcher";
 
@@ -26,6 +25,8 @@ const hoisted = vi.hoisted(() => ({
   },
   kv: { get: vi.fn(), set: vi.fn() },
   setStartupTask: vi.fn(),
+  pushNotifyWindow: vi.fn(),
+  togetherInviteWindow: vi.fn(),
 }));
 
 vi.mock("electron", () => ({
@@ -47,7 +48,13 @@ vi.mock("electron", () => ({
 vi.mock("../../../src/main/logger", () => ({ default: hoisted.logger }));
 vi.mock("../../../src/main/settings", () => ({ kv: hoisted.kv }));
 vi.mock("../../../src/main/pack", () => ({
-  default: { loadSkinPack: vi.fn(), webPack: null },
+  default: {
+    loadSkinPack: vi.fn(),
+    webPack: null,
+    skinPacks: [],
+    on: vi.fn(() => vi.fn()),
+    getOrWaitPack: vi.fn(),
+  },
   NO_WEBPACK_ERROR_MESSAGE: "No usable web pack file found",
 }));
 vi.mock("../../../src/main/orpheus", () => ({
@@ -62,7 +69,10 @@ vi.mock("../../../src/main/dawn", () => ({
   statisV2: vi.fn(),
   setStatisEndpoint: vi.fn(),
 }));
-vi.mock("../../../src/main/folders", () => ({
+vi.mock("../../../src/main/folders", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/main/folders")>()),
+  data: "/tmp/open-orpheus-test/data",
+  cache: "/tmp/open-orpheus-test/cache",
   disableHardwareAccelerationFlag: "/tmp/open-orpheus-test/flag",
 }));
 vi.mock("../../../src/main/util/fs", () => ({
@@ -78,6 +88,14 @@ vi.mock("../../../src/main/util/musicFile", () => ({
 // `app.on(...)`/`app.whenReady()` need a fuller Electron mock than this test
 // provides. These handlers never open it.
 vi.mock("../../../src/main/windows/color-picker", () => ({ default: vi.fn() }));
+// These windows create real BrowserWindows and mount IPC handlers; the handler
+// under test only chooses which one to construct.
+vi.mock("../../../src/main/windows/push-notify", () => ({
+  default: hoisted.pushNotifyWindow,
+}));
+vi.mock("../../../src/main/windows/together-invite", () => ({
+  default: hoisted.togetherInviteWindow,
+}));
 
 installLoggerStub();
 
@@ -246,8 +264,24 @@ describe("app.getDefaultMusicPlayPath", () => {
 });
 
 describe("app.systemUIHint", () => {
-  const params = {
-    type: "question",
+  const pushNotifyParams = {
+    type: "immersive_push_notify",
+    priority: "queue",
+    userdata: "payload",
+    btn_1_content: "View",
+    btn_2_content: "Play",
+    free_audition: false,
+    menu: "[]",
+    title: "Title",
+    cover: "",
+    desc: "Description",
+    push_icon_small: "",
+    push_icon_big: "",
+    daytime_formatpath: "",
+    songs: [],
+  };
+  const togetherInviteParams = {
+    type: "together_invite",
     appinfo: "App",
     desc: "Description",
     subDesc: "Details",
@@ -258,61 +292,41 @@ describe("app.systemUIHint", () => {
   };
 
   beforeEach(() => {
-    vi.useFakeTimers();
-    vi.mocked(BrowserWindow.fromWebContents).mockReset();
-    vi.mocked(dialog.showMessageBox).mockReset();
-    vi.mocked(BrowserWindow.fromWebContents).mockReturnValue({
-      focus: vi.fn(),
-      show: vi.fn(),
-    } as never);
+    hoisted.pushNotifyWindow.mockClear();
+    hoisted.togetherInviteWindow.mockClear();
   });
 
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it("ignores the dialog result after the timeout already answered", async () => {
+  it("opens a push notification window for immersive_push_notify", async () => {
     const { dispatcher } = await freshModules();
-    let resolveDialog!: (value: { response: number }) => void;
-    vi.mocked(dialog.showMessageBox).mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveDialog = resolve;
-      }) as never
-    );
-    const callback = vi.fn();
 
-    void dispatcher.dispatch("app.systemUIHint", callback, { sender: "test" }, params);
-    vi.advanceTimersByTime(30000);
+    await call(dispatcher!, "app.systemUIHint", pushNotifyParams);
 
-    expect(callback).toHaveBeenCalledTimes(1);
-    expect(callback).toHaveBeenCalledWith({ action: "no", userdata: "payload" });
-
-    resolveDialog({ response: 0 });
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(callback).toHaveBeenCalledTimes(1);
+    expect(hoisted.pushNotifyWindow).toHaveBeenCalledTimes(1);
+    expect(hoisted.pushNotifyWindow).toHaveBeenCalledWith(pushNotifyParams);
+    expect(hoisted.togetherInviteWindow).not.toHaveBeenCalled();
   });
 
-  it("does not fire the timeout after the dialog already answered", async () => {
+  it("opens an invite window for together_invite", async () => {
     const { dispatcher } = await freshModules();
-    let resolveDialog!: (value: { response: number }) => void;
-    vi.mocked(dialog.showMessageBox).mockReturnValueOnce(
-      new Promise((resolve) => {
-        resolveDialog = resolve;
-      }) as never
-    );
-    const callback = vi.fn();
 
-    void dispatcher.dispatch("app.systemUIHint", callback, { sender: "test" }, params);
-    resolveDialog({ response: 0 });
-    await Promise.resolve();
-    await Promise.resolve();
+    await call(dispatcher!, "app.systemUIHint", togetherInviteParams);
 
-    expect(callback).toHaveBeenCalledTimes(1);
-    expect(callback).toHaveBeenCalledWith({ action: "yes", userdata: "payload" });
+    expect(hoisted.togetherInviteWindow).toHaveBeenCalledTimes(1);
+    expect(hoisted.togetherInviteWindow).toHaveBeenCalledWith(togetherInviteParams);
+    expect(hoisted.pushNotifyWindow).not.toHaveBeenCalled();
+  });
 
-    vi.advanceTimersByTime(30000);
-    expect(callback).toHaveBeenCalledTimes(1);
+  it("warns and opens nothing for an unsupported hint type", async () => {
+    const { dispatcher } = await freshModules();
+    // The handler logs through the injected global `LOGGER`, not the `logger`
+    // module mock.
+    const logger = installLoggerStub();
+
+    await call(dispatcher!, "app.systemUIHint", { type: "question", userdata: "payload" });
+
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(hoisted.pushNotifyWindow).not.toHaveBeenCalled();
+    expect(hoisted.togetherInviteWindow).not.toHaveBeenCalled();
   });
 });
 
