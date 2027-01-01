@@ -45,12 +45,19 @@ export type PackManagerEvents = Record<
   {
     name: string;
     pack: Pack;
+    packName?: string;
     file?: string;
   }
 >;
 
 export class PackManager extends Emittery<PackManagerEvents> {
   readonly packs: Map<string, Pack> = new Map();
+
+  private _skinPacks: string[] = [];
+
+  get skinPacks() {
+    return [...this._skinPacks];
+  }
 
   async loadWebPack() {
     const webPackPath = await chooseWebPackFile();
@@ -80,13 +87,15 @@ export class PackManager extends Emittery<PackManagerEvents> {
       void this.emit(`${packKey}packloaded`, {
         name: packKey,
         pack: skinPack,
+        packName,
         file: `${packName}.skin`,
       });
     };
 
     await loadOne("skin", name);
     await loadOne("skin2", name2);
-    LOGGER.info({ packs: [name, name2] }, "Skin packs loaded");
+    this._skinPacks = [name, name2];
+    LOGGER.info({ packs: this._skinPacks }, "Skin packs loaded");
   }
 
   getPack<T extends Pack>(pack: string): T {

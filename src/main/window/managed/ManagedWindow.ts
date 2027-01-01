@@ -562,6 +562,19 @@ export abstract class ManagedWindow<
     wnd.show();
   }
 
+  showNonDisturbing(): void | Promise<void> {
+    const wnd = this.liveWindow();
+    if (!wnd) return;
+    const hasFocused = BrowserWindow.getAllWindows().find((v) => v.isFocused()) !== undefined;
+    if (hasFocused) {
+      LOGGER.debug({ windowId: this.id }, "Managed window shown");
+      return wnd.show();
+    } else {
+      LOGGER.debug({ windowId: this.id }, "Managed window shown as inactive window");
+      return wnd.showInactive();
+    }
+  }
+
   hide(): void | Promise<void> {
     const wnd = this.liveWindow();
     if (!wnd) return;

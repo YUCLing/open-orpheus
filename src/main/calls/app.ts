@@ -3,7 +3,7 @@ import { rm, stat, writeFile } from "node:fs/promises";
 
 import { app, BrowserWindow, dialog, nativeImage, ThumbarButton, WebContents } from "electron";
 
-import { registerCallHandler, registerCallbackHandler } from "../calls";
+import { registerCallHandler } from "../calls";
 import { loadFromOrpheusUrl } from "../orpheus";
 import { fileExists } from "../util/fs";
 import { sendIfAlive } from "../util/send";
@@ -22,6 +22,10 @@ import { parseLocalFile, parseMoveRun, parseWebCommand, raceArgument } from "../
 import pickColor from "@main/windows/color-picker";
 import type { Color } from "@shared/contracts/color-picker-api";
 import { CHANNEL_CALL } from "@shared/channel";
+import PushNotifyWindow from "@main/windows/push-notify";
+import { PushNotifyParams } from "@shared/contracts/push-notify";
+import TogetherInviteWindow from "@main/windows/together-invite";
+import { TogetherInviteParams } from "@shared/contracts/together-invite";
 
 registerCallHandler<string[], void>("app.log", (_ev, ...args) => {
   const raw = args.map((v) => String(v)).join(" ");
@@ -445,98 +449,22 @@ registerCallHandler<[], [{ fullscreen: boolean; self: boolean }]>(
   }
 );
 
-registerCallbackHandler<
-  [
-    | {
-        type: "question";
-        appinfo: string;
-        desc: string;
-        subDesc: string;
-        avatarUrl: string;
-        yes: string;
-        no: string;
-        userdata: string;
-      }
-    | {
-        type: "immersive_push_notify";
-        priority: "queue"; // TODO: To be expanded
-        userdata: string; // JSON string
-        btn_1_content: string; // "查看详情 >"
-        btn_2_content: string; // "一键播放"
-        free_audition: boolean;
-        menu: string; // AppMenu
-        title: string;
-        cover: string; // Image URL
-        desc: string;
-        push_icon_small: "";
-        push_icon_big: "";
-        daytime_formatpath: string; // "orpheus://orpheus/pub/public/assets/svg/home-page/date-%d.svg"
-        songs: {
-          songName: string;
-          songCover: string;
-          artist: string;
-        }[];
-      }
-    | {
-        type: "together_invite";
-        appinfo: string;
-        desc: string;
-        subDesc: string;
-        avatarUrl: string;
-        yes: string;
-        no: string;
-        userdata: string;
-      },
-  ]
->("app.systemUIHint", (callback, event, params) => {
-  if (params.type !== "question") {
-    LOGGER.warn({ type: params.type }, "Got unsupported UI hint type");
-    callback(false);
-    return;
+registerCallHandler<[PushNotifyParams | TogetherInviteParams], void>(
+  "app.systemUIHint",
+  (event, params) => {
+    switch (params.type) {
+      case "immersive_push_notify":
+        new PushNotifyWindow(params);
+        break;
+      case "together_invite":
+        new TogetherInviteWindow(params);
+        break;
+      default:
+        LOGGER.warn({ params }, "Got unsupported UI hint type");
+        break;
+    }
   }
-
-  const wnd = BrowserWindow.fromWebContents(event.sender);
-  if (!wnd) {
-    callback(false);
-    return;
-  }
-
-  wnd.focus();
-  wnd.show();
-
-  let answered = false;
-  const answer = (value: unknown): void => {
-    if (answered) return;
-    answered = true;
-    clearTimeout(timeout);
-    callback(value);
-  };
-
-  const timeout = setTimeout(() => {
-    answer({ action: "no", userdata: params.userdata });
-  }, 30000);
-
-  dialog
-    .showMessageBox(wnd, {
-      type: "question",
-      title: params.appinfo,
-      message: params.desc,
-      detail: params.subDesc,
-      buttons: [params.yes, params.no],
-      defaultId: 0,
-      cancelId: 1,
-      noLink: true,
-    })
-    .then((result) => {
-      answer({
-        action: result.response === 0 ? "yes" : "no",
-        userdata: params.userdata,
-      });
-    })
-    .catch(() => {
-      answer({ action: "no", userdata: params.userdata });
-    });
-});
+);
 
 registerCallHandler<[number, ProxyTypes, string, string, string, string], void>(
   "app.testProxy",

@@ -135,6 +135,16 @@ const config: ForgeConfig = {
           target: "preload",
         },
         {
+          entry: "src/windows/push-notify.ts",
+          config: "vite.preload.config.ts",
+          target: "preload",
+        },
+        {
+          entry: "src/windows/together-invite.ts",
+          config: "vite.preload.config.ts",
+          target: "preload",
+        },
+        {
           entry: "src/worklets/pcm-honeypot.ts",
           config: "vite.worklets.config.ts",
           target: "preload",
