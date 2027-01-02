@@ -26,7 +26,14 @@ async function discoverBuiltinPlugins(): Promise<BuiltinPlugin[]> {
     if (!entry.name.startsWith("plugin-builtin-")) continue;
 
     const dir = path.join(PACKAGES_DIR, entry.name);
-    const required = ["package.json", "metadata.json"];
+    // A `plugin-builtin-*` directory without a package.json is not a plugin
+    // package (for example a stray or documentation folder), so ignore it.
+    try {
+      await access(path.join(dir, "package.json"));
+    } catch {
+      continue;
+    }
+    const required = ["metadata.json"];
     const missing: string[] = [];
     for (const file of required) {
       try {
