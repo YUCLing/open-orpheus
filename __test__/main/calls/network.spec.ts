@@ -30,6 +30,10 @@ vi.mock("@main/network/handler", () => ({
   executeNetworkRequest: hoisted.executeNetworkRequest,
 }));
 
+vi.mock("@main/network/diagnostic", () => ({
+  handleNetworkDiagnostic: vi.fn(),
+}));
+
 async function fetch(request: Record<string, unknown>) {
   const callback = vi.fn();
   await dispatcher.dispatch("network.fetch", callback, { sender: "test" }, request);
@@ -73,5 +77,11 @@ describe("network.fetch", () => {
       // one retry + the terminal failure
       globalFailCount: 2,
     });
+  });
+});
+
+describe("network.diagnostic registration", () => {
+  it("is installed as a callback handler so channel.callStream routes it", () => {
+    expect(dispatcher.hasCallbackHandler("network.diagnostic")).toBe(true);
   });
 });

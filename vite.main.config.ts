@@ -27,6 +27,7 @@ export default defineConfig({
         "@open-orpheus/window",
         "@open-orpheus/compositor",
         "@open-orpheus/ui",
+        "@open-orpheus/network",
         "@open-orpheus/dbus",
         "@open-orpheus/system-win32",
         "@open-orpheus/nowplaying",
